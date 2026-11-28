@@ -21,6 +21,13 @@ vi.mock('../../hooks/useFavorites', () => ({ useFavorites: mocks.useFavorites })
 vi.mock('../../hooks/useTreeProvenance', () => ({
   useTreeProvenance: mocks.useTreeProvenance,
 }));
+vi.mock('../../hooks/useTreeServices', () => ({
+  useTreeServices: () => ({ servicos: null, loading: false, indisponivel: false }),
+}));
+
+vi.mock('../../hooks/useTreeCarbon', () => ({
+  useTreeCarbon: () => ({ carbono: null, loading: false, indisponivel: true }),
+}));
 
 const CRITERIA: CriteriaSummary = {
   eliminatory: ['Fiação convencional', 'Fiação a < 4m'],
@@ -416,5 +423,27 @@ describe('ResultScreen: cores por nível', () => {
 
     expect(approvedGrid().querySelector('.bg-nivel-baixo')).not.toBeNull();
     expect(document.querySelector('.bg-red-400')).toBeNull();
+  });
+});
+
+describe('ResultScreen: critérios decididos por estimativa (R107: uso apenas com aviso)', () => {
+  it('asks to confirm on site the criteria an approved species passed with estimated values', () => {
+    renderScreen({
+      trees: [approved({ criterios_estimados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'] })],
+      pendingTrees: [],
+    });
+    expect(within(approvedGrid()).getByTestId('criterios-estimados')).toHaveTextContent(
+      'Confirmar no local (estimativa preventiva): Faixa de serviço mínima, Compatibilidade com fiação',
+    );
+  });
+
+  it('shows the same note on a pending card, next to the missing data', () => {
+    renderScreen({ pendingTrees: [pending({ criterios_estimados: ['Tolerância a sol pleno'] })] });
+    expect(within(pendingSection()).getByTestId('criterios-estimados')).toHaveTextContent('Tolerância a sol pleno');
+  });
+
+  it('shows nothing when no criterion used an estimate or the function predates the field', () => {
+    renderScreen({ trees: [approved({ criterios_estimados: [] })], pendingTrees: [pending()] });
+    expect(screen.queryByTestId('criterios-estimados')).not.toBeInTheDocument();
   });
 });

@@ -241,7 +241,7 @@ export const TREE_QUALITY_RULES: TreeQualityRule[] = [
     label: 'Comportamento foliar',
     impacts: ['ranking'],
     criteria: 'objetivo de baixa manutenção',
-    expectedFormat: 'Perenifólia, Decídua ou Semidecídua.',
+    expectedFormat: 'Perenifólia, Decídua ou Semidecídua (o R107 pode qualificar, ex.: "Variável: perenifólia a semidecídua").',
     missingBehavior: "Não pontua e aparece como não avaliado.",
     questionIds: ['q1_2'],
   },
@@ -292,7 +292,7 @@ export const TREE_INFORMATION_FIELDS: TreeInformationField[] = [
   { field: 'altura_30a_max_m', label: 'Altura máxima em 30 anos', group: 'Projeção de crescimento', expectedFormat: 'Medida em metros (m).', note: 'Projeção opcional; pode não se aplicar a todas as espécies.' },
   { field: 'classe_bvoc', label: 'Classificação BVOC', group: 'Emissões BVOC', expectedFormat: 'Baixo, moderado, alto, desconhecido ou indeterminado.' },
   { field: 'evidencia_bvoc', label: 'Evidência da classificação BVOC', group: 'Emissões BVOC', expectedFormat: 'Referência ou descrição da fonte consultada.' },
-  { field: 'confianca_bvoc', label: 'Confiança da classificação BVOC', group: 'Emissões BVOC', expectedFormat: 'Baixa, baixa-média, média ou média-alta.' },
+  { field: 'confianca_bvoc', label: 'Confiança da classificação BVOC', group: 'Emissões BVOC', expectedFormat: 'Baixa, baixa-média, média, média-alta ou texto qualificado do R107.' },
   { field: 'exibir_aviso_bvoc', label: 'Configuração de ressalva BVOC', group: 'Emissões BVOC', expectedFormat: 'Sim (true) ou não (false).', note: 'False é uma escolha explícita; apenas NULL ou campo não retornado aparece como pendência.' },
 ];
 

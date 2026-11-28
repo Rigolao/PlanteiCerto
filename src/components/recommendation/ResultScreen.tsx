@@ -50,6 +50,19 @@ function UnassessedCriteriaNote({ labels }: { labels: string[] }) {
   );
 }
 
+/**
+ * Critérios do local que a espécie passou com valor estimado (R107: "uso apenas com aviso").
+ * Não muda a classificação; só pede a confirmação no local.
+ */
+function EstimatedCriteriaNote({ criterios, className = '' }: { criterios?: string[]; className?: string }) {
+  if (!criterios || criterios.length === 0) return null;
+  return (
+    <p data-testid="criterios-estimados" className={`text-[11px] leading-snug text-amber-800 dark:text-amber-300 ${className}`}>
+      {`Confirmar no local (estimativa preventiva): ${criterios.join(', ')}`}
+    </p>
+  );
+}
+
 /** Selo de pontos sobre a foto: fundo claro do nível, anel na cor do nível e número em tom escuro. */
 function ScoreSeal({ score }: { score: number }) {
   const nivel = CLASSES_NIVEL[nivelDaPontuacao(score)];
@@ -285,7 +298,9 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
               <div className="relative aspect-[4/3] bg-muted overflow-hidden">
                 <TreePhoto
                   foto={tree.foto}
+                  imagem={tree.imagem}
                   alt={tree.nome_popular}
+                  rotulo="curto"
                   lazy
                   className="w-full h-full group-hover:scale-105 transition-transform duration-300"
                 />
@@ -361,6 +376,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
                     <UnassessedCriteriaNote labels={unassessedCriteria(tree)} />
                   </div>
                 )}
+                <EstimatedCriteriaNote criterios={tree.criterios_estimados} className="mt-2" />
               </div>
             </button>
           ))}
@@ -396,6 +412,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
                     <li key={pendencia}>{pendencia}</li>
                   ))}
                 </ul>
+                <EstimatedCriteriaNote criterios={tree.criterios_estimados} className="mt-2" />
               </button>
             ))}
           </div>

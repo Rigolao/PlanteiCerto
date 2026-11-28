@@ -1,7 +1,7 @@
 import { Building2, Leaf, ShieldCheck, TreeDeciduous, TrendingUp, type LucideIcon } from 'lucide-react';
 import type { Arvore } from '../../../types/tree';
 import type { Polaridade } from '../../../lib/escala';
-import { ROTULO_SEM_DADO } from '../../../lib/provenance';
+import { ROTULO_SEM_DADO, rotuloSemDado } from '../../../lib/provenance';
 import { formatBifurcacao, formatMedida, formatMedidaClasse, formatTexto } from '../../../lib/format';
 
 export type AbaId = 'geral' | 'ambiente' | 'urbano' | 'beneficios' | 'crescimento';
@@ -13,7 +13,7 @@ export interface CampoSelo {
 }
 
 export type ItemFicha =
-  | { tipo: 'tile'; rotulo: string; campos: CampoSelo[]; valor: (a: Arvore) => string }
+  | { tipo: 'tile'; rotulo: string; campos: CampoSelo[]; valor: (a: Arvore) => string; nota?: string }
   | { tipo: 'escala'; rotulo: string; campo: keyof Arvore; polaridade: Polaridade; dica?: string };
 
 export interface GrupoFicha {
@@ -100,8 +100,9 @@ export function valorParaSelo(a: Arvore, campo: keyof Arvore): unknown {
   return valor ?? null;
 }
 
-function simNao(valor: boolean | null): string {
-  if (valor == null) return ROTULO_SEM_DADO;
+/** NULL usa o texto de lacuna do campo (R107: luz → evidência insuficiente; espinhos/irritantes → sem informação confirmada). */
+function simNao(valor: boolean | null, campo: keyof Arvore): string {
+  if (valor == null) return rotuloSemDado(campo);
   return valor ? 'Sim' : 'Não';
 }
 
@@ -150,7 +151,7 @@ export const ABAS_FICHA: AbaFicha[] = [
         colunas: 'grid-cols-2 sm:grid-cols-4',
         itens: [
           { tipo: 'tile', rotulo: 'Rede elétrica (fiação)', campos: [{ campo: 'compat_fiacao', rotulo: 'Fiação' }], valor: a => fiacao(a.compat_fiacao) },
-          { tipo: 'tile', rotulo: 'Espinhos', campos: [{ campo: 'presenca_espinhos', rotulo: 'Espinhos' }], valor: a => simNao(a.presenca_espinhos) },
+          { tipo: 'tile', rotulo: 'Espinhos', campos: [{ campo: 'presenca_espinhos', rotulo: 'Espinhos' }], valor: a => simNao(a.presenca_espinhos, 'presenca_espinhos') },
         ],
       },
     ],
@@ -167,9 +168,9 @@ export const ABAS_FICHA: AbaFicha[] = [
         layout: 'tiles',
         colunas: 'grid-cols-3',
         itens: [
-          { tipo: 'tile', rotulo: 'Sol pleno', campos: [{ campo: 'tolerancia_sol_pleno', rotulo: 'Sol pleno' }], valor: a => simNao(a.tolerancia_sol_pleno) },
-          { tipo: 'tile', rotulo: 'Meia sombra', campos: [{ campo: 'tolerancia_meia_sombra', rotulo: 'Meia sombra' }], valor: a => simNao(a.tolerancia_meia_sombra) },
-          { tipo: 'tile', rotulo: 'Sombra', campos: [{ campo: 'tolerancia_sombra', rotulo: 'Sombra' }], valor: a => simNao(a.tolerancia_sombra) },
+          { tipo: 'tile', rotulo: 'Sol pleno', campos: [{ campo: 'tolerancia_sol_pleno', rotulo: 'Sol pleno' }], valor: a => simNao(a.tolerancia_sol_pleno, 'tolerancia_sol_pleno') },
+          { tipo: 'tile', rotulo: 'Meia sombra', campos: [{ campo: 'tolerancia_meia_sombra', rotulo: 'Meia sombra' }], valor: a => simNao(a.tolerancia_meia_sombra, 'tolerancia_meia_sombra') },
+          { tipo: 'tile', rotulo: 'Sombra', campos: [{ campo: 'tolerancia_sombra', rotulo: 'Sombra' }], valor: a => simNao(a.tolerancia_sombra, 'tolerancia_sombra') },
         ],
       },
       {
@@ -229,12 +230,13 @@ export const ABAS_FICHA: AbaFicha[] = [
             rotulo: '1ª bifurcação',
             campos: [{ campo: 'altura_primeira_bifurcacao_m', rotulo: '1ª bifurcação' }],
             valor: a => formatBifurcacao(bifurcacaoBruta(a)),
+            nota: 'Complementar: não é a altura livre garantida para o pedestre.',
           },
           {
             tipo: 'tile',
             rotulo: 'Substâncias irritantes',
             campos: [{ campo: 'presenca_subst_irritantes', rotulo: 'Substâncias irritantes' }],
-            valor: a => simNao(a.presenca_subst_irritantes),
+            valor: a => simNao(a.presenca_subst_irritantes, 'presenca_subst_irritantes'),
           },
         ],
       },

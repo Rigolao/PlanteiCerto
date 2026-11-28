@@ -27,11 +27,11 @@ describe('EscalaNota', () => {
     expect(screen.getByText('4/5')).toBeInTheDocument();
   });
 
-  it('shows "Não avaliado" and no squares for NULL', () => {
+  it('shows the R107 gap text and no squares for a NULL compatibility grade', () => {
     render(<EscalaNota campo="tolerancia_seca_1a5" rotulo="Seca" valor={null} polaridade="maior_melhor" selo={null} />);
 
     const item = linha('tolerancia_seca_1a5');
-    expect(screen.getByText('Não avaliado')).toBeInTheDocument();
+    expect(screen.getByText('Evidência insuficiente — confirmar adequação do local')).toBeInTheDocument();
     expect(item.querySelectorAll('[class*="bg-nivel-"], .bg-border')).toHaveLength(0);
     expect(screen.queryByText(/\/5$/)).not.toBeInTheDocument();
   });

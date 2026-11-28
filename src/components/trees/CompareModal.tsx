@@ -2,7 +2,7 @@ import { useState, memo } from 'react';
 import type { Arvore } from '../../types/tree';
 import { Modal } from '../ui/Modal';
 import { TreePhoto } from './TreePhoto';
-import { ROTULO_SEM_DADO } from '../../lib/provenance';
+import { ROTULO_SEM_DADO, rotuloSemDado } from '../../lib/provenance';
 import { formatMedida, formatTexto } from '../../lib/format';
 import { Droplets, Wind, MoveHorizontal, Ruler, Leaf, Sun, Building2, Home } from 'lucide-react';
 
@@ -90,7 +90,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
             {trees.map(tree => (
               <div key={`header-${tree.id}`} className="flex flex-col gap-2">
                 <div className="w-full aspect-[16/9] rounded-lg overflow-hidden bg-muted border">
-                  <TreePhoto foto={tree.foto} alt={tree.nome_popular} lazy className="w-full h-full" />
+                  <TreePhoto foto={tree.foto} imagem={tree.imagem} alt={tree.nome_popular} rotulo="curto" lazy className="w-full h-full" />
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-foreground font-display leading-tight">{tree.nome_popular}</h3>
@@ -145,7 +145,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-muted-foreground">Espinhos</span>
-                  <span className="font-semibold text-foreground">{tree.presenca_espinhos == null ? ROTULO_SEM_DADO : tree.presenca_espinhos ? 'Sim' : 'Não'}</span>
+                  <span className="font-semibold text-foreground">{tree.presenca_espinhos == null ? rotuloSemDado('presenca_espinhos') : tree.presenca_espinhos ? 'Sim' : 'Não'}</span>
                 </div>
               </div>
             ))}
@@ -163,7 +163,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-xs mb-0.5 flex items-center gap-1"><Droplets className="w-3 h-3"/> Tolerância a Seca (1-5)</span>
-                  <span className="font-semibold text-foreground">{tree.tolerancia_seca_1a5 ?? ROTULO_SEM_DADO}</span>
+                  <span className="font-semibold text-foreground">{tree.tolerancia_seca_1a5 ?? rotuloSemDado('tolerancia_seca_1a5')}</span>
                   <ScaleRating value={tree.tolerancia_seca_1a5} />
                 </div>
                 <div>
@@ -241,7 +241,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                 {/* Tree Identity */}
                 <div className="flex items-center gap-3">
                   <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-muted border flex items-center justify-center text-xl">
-                    <TreePhoto foto={tree.foto} alt={tree.nome_popular} compact lazy className="w-full h-full" />
+                    <TreePhoto foto={tree.foto} imagem={tree.imagem} alt={tree.nome_popular} compact lazy className="w-full h-full" />
                   </div>
                   <div>
                     <h3 className="font-bold text-base text-foreground font-display leading-tight">{tree.nome_popular}</h3>
@@ -286,7 +286,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-muted-foreground">Espinhos</span>
-                        <span className="font-semibold text-foreground">{tree.presenca_espinhos == null ? ROTULO_SEM_DADO : tree.presenca_espinhos ? 'Sim' : 'Não'}</span>
+                        <span className="font-semibold text-foreground">{tree.presenca_espinhos == null ? rotuloSemDado('presenca_espinhos') : tree.presenca_espinhos ? 'Sim' : 'Não'}</span>
                       </div>
                     </div>
                   )}
@@ -298,7 +298,7 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                       </div>
                       <div>
                         <span className="text-muted-foreground block text-xs mb-0.5 flex items-center gap-1"><Droplets className="w-3 h-3"/> Tolerância a Seca (1-5)</span>
-                        <span className="font-semibold text-foreground">{tree.tolerancia_seca_1a5 ?? ROTULO_SEM_DADO}</span>
+                        <span className="font-semibold text-foreground">{tree.tolerancia_seca_1a5 ?? rotuloSemDado('tolerancia_seca_1a5')}</span>
                         <ScaleRating value={tree.tolerancia_seca_1a5} />
                       </div>
                       <div>

@@ -72,7 +72,7 @@ describe('CompareModal gaps', () => {
     expect(container).not.toHaveTextContent('N/A');
     expect(container).not.toHaveTextContent('Não informado');
     // O desenho genérico não é usado aqui (há foto); qualquer travessão restante seria lacuna.
-    expect(container).not.toHaveTextContent('—');
+    expect((container.textContent ?? '').replaceAll('Evidência insuficiente — confirmar adequação do local', '')).not.toContain('—');
     expect(screen.getAllByText('Não avaliado').length).toBeGreaterThan(0);
   });
 
@@ -88,7 +88,8 @@ describe('CompareModal gaps', () => {
     expect(dano.querySelectorAll('.rounded-sm')).toHaveLength(0);
 
     const espinhos = screen.getAllByText('Espinhos')[0].parentElement as HTMLElement;
-    expect(within(espinhos).getByText('Não avaliado')).toBeInTheDocument();
+    // Segurança (R107): NULL não é "sem espinhos".
+    expect(within(espinhos).getByText('Sem informação confirmada')).toBeInTheDocument();
 
     const fiacao = screen.getAllByText('Compatibilidade com Fiação')[0].parentElement as HTMLElement;
     expect(within(fiacao).getByText('Não avaliado')).toBeInTheDocument();

@@ -13,6 +13,7 @@ import { EmptyStateFilters } from '../components/ui/EmptyStateFilters';
 import type { ActiveFilter } from '../components/ui/EmptyStateFilters';
 import { TreesToolbar } from '../components/trees/TreesToolbar';
 import { defaultAdvancedFilters } from '../components/trees/advancedFilters';
+import { folhagemCorresponde, type ClasseFolhagem } from '../lib/folhagem';
 import type { AdvancedFilters } from '../components/trees/TreesToolbar';
 import { TreesCompareBar } from '../components/trees/TreesCompareBar';
 import { toast } from 'sonner';
@@ -95,7 +96,11 @@ export function TreesPage({ trees: externalTrees }: TreesPageProps) {
     if (advancedFilters.sem_espinhos) result = result.filter(a => a.presenca_espinhos === false);
     if (advancedFilters.porte) result = result.filter(a => a.porte_altura_classe === advancedFilters.porte);
     if (advancedFilters.copa) result = result.filter(a => a.copa_classe === advancedFilters.copa);
-    if (advancedFilters.folhagem) result = result.filter(a => a.decidua_perenifolia === advancedFilters.folhagem);
+    // Folhagem qualificada ("Variável: perenifólia a semidecídua") aparece em cada classe que cita.
+    if (advancedFilters.folhagem) {
+      const filtro = advancedFilters.folhagem as ClasseFolhagem;
+      result = result.filter(a => folhagemCorresponde(a.decidua_perenifolia, filtro));
+    }
     if (advancedFilters.compat_fiacao) result = result.filter(a => a.compat_fiacao === 'C');
     if (advancedFilters.calcada_segura) result = result.filter(a => (a.potencial_dano_calcada_1a5 ?? 5) <= 2);
     if (showFavoritesOnly && user) result = result.filter(a => favoriteIds.has(a.id));

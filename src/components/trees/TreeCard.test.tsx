@@ -164,11 +164,11 @@ describe('TreeCard units and gaps', () => {
     expect(screen.getAllByText('Não avaliado').length).toBeGreaterThan(0);
   });
 
-  it('shows the gap label for NULL thorns instead of hiding the row', () => {
+  it('shows the R107 safety gap text for NULL thorns instead of hiding the row', () => {
     render(<TreeCard arvore={createMockTree({ presenca_espinhos: null })} onClick={() => {}} />);
 
     const linha = screen.getByText('Espinhos').closest('div') as HTMLElement;
-    expect(within(linha).getByText('Não avaliado')).toBeInTheDocument();
+    expect(within(linha).getByText('Sem informação confirmada')).toBeInTheDocument();
     expect(within(linha).queryByText('Sim')).not.toBeInTheDocument();
     expect(within(linha).queryByText('Não')).not.toBeInTheDocument();
   });

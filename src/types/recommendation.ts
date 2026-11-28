@@ -17,6 +17,11 @@ export interface ScoreCriterion {
 export interface RecommendedTree extends Arvore {
   score: number;
   scoreBreakdown: ScoreCriterion[];
+  /**
+   * Critérios do local decididos com valor estimado (estado R107 de estimativa): a espécie passou,
+   * mas o valor deve ser confirmado no local. Ausente em respostas de versões anteriores da função.
+   */
+  criterios_estimados?: string[];
 }
 
 /** Espécie que passou nos critérios conhecidos, mas tem critério exigido sem dado. */

@@ -1,5 +1,7 @@
 # Créditos das fotos das espécies
 
+> **Histórico.** Com a carga R111 do orientador (novembro de 2026), a imagem de cada espécie, com tipo, rótulo, autor, licença, fonte e SHA-256, passa a ficar na tabela `tree_images` e aparece na ficha. Os arquivos novos estão em `tree-images/r111/`. Esta página registra só as 13 fotos de 25/10/2026, que o R111 substituiu.
+
 Fotos adicionadas em 25/10/2026 às espécies que estavam sem imagem, todas do [Wikimedia Commons](https://commons.wikimedia.org) e com licença livre. As licenças CC BY e CC BY-SA exigem citar autor e licença. Quem reutilizar uma foto com licença CC BY-SA precisa distribuí-la sob a mesma licença.
 
 Os arquivos ficam no bucket `tree-images` do Storage, em `images/<nome-científico>.jpg`, redimensionados para 1200 px de largura. Não houve outra edição. Cada foto foi conferida pela imagem contra o arquivo de origem no Commons.

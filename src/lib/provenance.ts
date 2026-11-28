@@ -1,7 +1,54 @@
-import type { OrigemValor, ProvenanceRecord } from '../types/provenance';
+import type { EstadoValor, OrigemValor, ProvenanceRecord } from '../types/provenance';
 
-/** Rótulo único para lacunas de atributo de espécie. Alterar só aqui se o orientador pedir outro texto. */
+/** Rótulo padrão para lacunas de atributo de espécie. Alterar só aqui se o orientador pedir outro texto. */
 export const ROTULO_SEM_DADO = 'Não avaliado';
+
+/**
+ * Política do R107 para lacunas residuais (README R107, itens 1 e 2):
+ * compatibilidade de plantio (compactação, seca, encharcamento, luz) e segurança (espinhos,
+ * substâncias irritantes) ganham textos próprios; NULL não vira "tolera" nem "seguro".
+ */
+export const ROTULO_EVIDENCIA_INSUFICIENTE = 'Evidência insuficiente — confirmar adequação do local';
+export const ROTULO_SEM_INFORMACAO_CONFIRMADA = 'Sem informação confirmada';
+
+const CAMPOS_COMPATIBILIDADE = new Set<string>([
+  'tolerancia_seca_1a5',
+  'tolerancia_encharcamento_1a5',
+  'tolerancia_compactacao_solo_1a5',
+  'tolerancia_sol_pleno',
+  'tolerancia_meia_sombra',
+  'tolerancia_sombra',
+]);
+const CAMPOS_SEGURANCA = new Set<string>(['presenca_espinhos', 'presenca_subst_irritantes']);
+
+/** Texto exibido quando o campo é NULL. */
+export function rotuloSemDado(campo?: string): string {
+  if (campo && CAMPOS_COMPATIBILIDADE.has(campo)) return ROTULO_EVIDENCIA_INSUFICIENTE;
+  if (campo && CAMPOS_SEGURANCA.has(campo)) return ROTULO_SEM_INFORMACAO_CONFIRMADA;
+  return ROTULO_SEM_DADO;
+}
+
+/** true para qualquer um dos textos de lacuna (para estilo apagado e contagem de "não avaliados"). */
+export function ehRotuloSemDado(texto: string): boolean {
+  return texto === ROTULO_SEM_DADO || texto === ROTULO_EVIDENCIA_INSUFICIENTE || texto === ROTULO_SEM_INFORMACAO_CONFIRMADA;
+}
+
+/** Valor de literatura publicada cuja fonte específica ainda não foi vinculada no inventário (R107). */
+export const ROTULO_PUBLICADO_VINCULO_PENDENTE = 'Publicado — vínculo documental pendente';
+export const EXPLICACAO_VINCULO_PENDENTE =
+  'O número vem de literatura publicada, mas a referência exata deste valor ainda não foi ligada ao registro. ' +
+  'O valor foi mantido; até a fonte ser documentada, use-o com a mesma cautela de uma estimativa.';
+
+const ROTULOS_ESTADO: Record<EstadoValor, string> = {
+  publicado: 'Publicado',
+  publicado_vinculo_documental_pendente: ROTULO_PUBLICADO_VINCULO_PENDENTE,
+  calculado_com_modelo_publicado: 'Calculado com modelo publicado',
+  estimativa_ou_cenario: 'Estimativa ou cenário',
+  estimativa_contextual_com_evidencia_publicada_R107: 'Estimativa contextual a partir de evidência publicada',
+  legado_sem_validacao_especifica: 'Legado sem validação específica',
+  cadastro_administrativo_ou_midia: 'Cadastro administrativo ou mídia',
+  sem_dado_admissivel: ROTULO_SEM_DADO,
+};
 
 const ROTULOS_ORIGEM: Record<OrigemValor, string> = {
   published_table: 'Publicado (tabela)',
@@ -15,13 +62,23 @@ const ROTULOS_ORIGEM: Record<OrigemValor, string> = {
   sem_dado_admissivel: ROTULO_SEM_DADO,
 };
 
-export function origemLabel(origem: OrigemValor): string {
-  return ROTULOS_ORIGEM[origem];
+/** Rótulo de uma origem da carga de 17/10; texto desconhecido (classe R107) volta como está. */
+export function origemLabel(origem: string): string {
+  return ROTULOS_ORIGEM[origem as OrigemValor] ?? origem;
 }
 
-export type OrigemClasse = 'publicado' | 'calculado' | 'estimado' | 'outro' | 'nao_avaliado';
+export type OrigemClasse =
+  | 'publicado'
+  | 'publicado_pendente'
+  | 'calculado'
+  | 'estimado'
+  | 'legado'
+  | 'cadastro'
+  | 'outro'
+  | 'nao_avaliado';
 
-export function origemClasse(origem: OrigemValor): OrigemClasse {
+/** Classe de uma origem da carga de 17/10 (linhas sem `estado`). */
+export function origemClasse(origem: string): OrigemClasse {
   switch (origem) {
     case 'published_table':
     case 'published_description':
@@ -32,12 +89,48 @@ export function origemClasse(origem: OrigemValor): OrigemClasse {
     case 'estimated_rubric':
     case 'estimated_taxon_proxy':
       return 'estimado';
-    case 'retido_da_fase_anterior':
-    case 'consolidado_de_registro_inativo':
-      return 'outro';
     case 'sem_dado_admissivel':
       return 'nao_avaliado';
+    default:
+      return 'outro';
   }
+}
+
+const CLASSE_POR_ESTADO: Record<EstadoValor, OrigemClasse> = {
+  publicado: 'publicado',
+  // Não é "Publicado" simples: a fonte específica ainda não está vinculada (pedido do orientador, 28/11).
+  publicado_vinculo_documental_pendente: 'publicado_pendente',
+  calculado_com_modelo_publicado: 'calculado',
+  estimativa_ou_cenario: 'estimado',
+  estimativa_contextual_com_evidencia_publicada_R107: 'estimado',
+  legado_sem_validacao_especifica: 'legado',
+  cadastro_administrativo_ou_midia: 'cadastro',
+  sem_dado_admissivel: 'nao_avaliado',
+};
+
+type RegistroOrigem = Pick<ProvenanceRecord, 'origem'> & Partial<Pick<ProvenanceRecord, 'estado' | 'classe'>>;
+
+/** Classe do selo: pelo `estado` (R107) ou, nas linhas antigas, pela `origem`. */
+export function classeDoRegistro(registro: RegistroOrigem): OrigemClasse {
+  if (registro.estado) return CLASSE_POR_ESTADO[registro.estado] ?? 'outro';
+  return origemClasse(registro.origem);
+}
+
+/** Rótulo completo da origem do valor (linha "Origem" de "Ver detalhes"). */
+export function rotuloDoRegistro(registro: RegistroOrigem): string {
+  if (registro.estado) return ROTULOS_ESTADO[registro.estado] ?? registro.estado;
+  return origemLabel(registro.origem);
+}
+
+/** Nota ordinal atribuída por rubrica (sem evidência específica): selo com o nome completo. */
+export function ehRubrica(registro: RegistroOrigem): boolean {
+  return registro.origem === 'estimated_rubric' || registro.classe === 'estimated_rubric';
+}
+
+/** Valor publicado como ponto (inclui equação publicada nas linhas antigas); vínculo pendente não conta. */
+function ehPublicado(registro: RegistroOrigem): boolean {
+  if (registro.estado) return CLASSE_POR_ESTADO[registro.estado] === 'publicado';
+  return registro.origem.startsWith('published_');
 }
 
 /** Formata número em pt-BR com no máximo `casas` decimais, sem zeros à toa. */
@@ -72,7 +165,7 @@ export function formatProjection(
 
   if (min != null && max != null) {
     if (min === max) {
-      if (prov?.origem.startsWith('published_')) return { valor, faixaTipo: 'ponto_publicado' };
+      if (prov && ehPublicado(prov)) return { valor, faixaTipo: 'ponto_publicado' };
       if (min === value) return { valor };
     }
     return { valor, faixa: `${num(min)}–${num(max)} ${unit}`, faixaTipo: 'operacional' };

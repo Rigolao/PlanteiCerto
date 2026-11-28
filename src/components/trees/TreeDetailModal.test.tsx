@@ -5,12 +5,30 @@ import { TreeDetailModal } from './TreeDetailModal';
 import { staticTrees } from '../../data/trees';
 import type { Arvore } from '../../types/tree';
 import type { ProvenanceMap, ProvenanceRecord } from '../../types/provenance';
+import {
+  ROTULO_EVIDENCIA_INSUFICIENTE,
+  ROTULO_SEM_INFORMACAO_CONFIRMADA,
+  rotuloSemDado,
+} from '../../lib/provenance';
 
-const mocks = vi.hoisted(() => ({ useTreeProvenance: vi.fn() }));
+const mocks = vi.hoisted(() => ({ useTreeProvenance: vi.fn(), useTreeServices: vi.fn() }));
 
 vi.mock('../../hooks/useTreeProvenance', () => ({
   useTreeProvenance: mocks.useTreeProvenance,
 }));
+
+vi.mock('../../hooks/useTreeServices', () => ({
+  useTreeServices: mocks.useTreeServices,
+}));
+
+// Sem a camada de carbono R107 (Supabase ausente): a aba Crescimento mostra os indicadores de 10 anos da ficha.
+vi.mock('../../hooks/useTreeCarbon', () => ({
+  useTreeCarbon: () => ({ carbono: null, loading: false, indisponivel: true }),
+}));
+
+beforeEach(() => {
+  mocks.useTreeServices.mockReturnValue({ servicos: null, loading: false, indisponivel: false });
+});
 
 const NOTA_FAIXA = 'Faixa operacional de incerteza; não é intervalo de confiança estatístico.';
 
@@ -461,7 +479,7 @@ describe('TreeDetailModal provenance', () => {
     expect(item('tolerancia_seca_1a5')).toHaveTextContent('Publicado');
   });
 
-  it('does not say "Origem não registrada" for a NULL field without a record, only "Não avaliado"', () => {
+  it('does not say "Origem não registrada" for a NULL field without a record, only its gap text', () => {
     const tree: Arvore = {
       ...staticTrees[0],
       tolerancia_seca_1a5: null,
@@ -477,7 +495,7 @@ describe('TreeDetailModal provenance', () => {
     for (const campo of [
       'tolerancia_seca_1a5', 'tolerancia_sombra', 'compat_fiacao', 'presenca_espinhos', 'presenca_subst_irritantes',
     ] as const) {
-      expect(item(campo)).toHaveTextContent('Não avaliado');
+      expect(item(campo)).toHaveTextContent(rotuloSemDado(campo));
       expect(item(campo)).not.toHaveTextContent('Origem não registrada');
     }
   });
@@ -496,7 +514,7 @@ describe('TreeDetailModal provenance', () => {
 });
 
 describe('TreeDetailModal unassessed attributes', () => {
-  it('shows "Não avaliado" for wiring, irritants, thorns and shade when they are NULL', () => {
+  it('shows the R107 gap texts for wiring, irritants, thorns and shade when they are NULL', () => {
     const tree: Arvore = {
       ...staticTrees[0],
       compat_fiacao: null,
@@ -507,9 +525,11 @@ describe('TreeDetailModal unassessed attributes', () => {
 
     render(<TreeDetailModal arvore={tree} isOpen onClose={vi.fn()} />);
 
-    for (const campo of ['compat_fiacao', 'presenca_subst_irritantes', 'presenca_espinhos', 'tolerancia_sombra'] as const) {
-      expect(within(item(campo)).getByText('Não avaliado')).toBeInTheDocument();
-    }
+    expect(within(item('compat_fiacao')).getByText('Não avaliado')).toBeInTheDocument();
+    // Segurança: NULL não é "sem espinhos"; luz: NULL não é "tolera" (política R107).
+    expect(within(item('presenca_subst_irritantes')).getByText(ROTULO_SEM_INFORMACAO_CONFIRMADA)).toBeInTheDocument();
+    expect(within(item('presenca_espinhos')).getByText(ROTULO_SEM_INFORMACAO_CONFIRMADA)).toBeInTheDocument();
+    expect(within(item('tolerancia_sombra')).getByText(ROTULO_EVIDENCIA_INSUFICIENTE)).toBeInTheDocument();
     expect(screen.queryByText('Não informado')).not.toBeInTheDocument();
   });
 
@@ -531,7 +551,7 @@ describe('TreeDetailModal unassessed attributes', () => {
     expect(within(item('compat_fiacao')).getByText('Compatível c/ Alta Tensão')).toBeInTheDocument();
   });
 
-  it('replaces the squares of a NULL 1–5 grade with "Não avaliado" and keeps the label', () => {
+  it('replaces the squares of a NULL 1–5 grade with its gap text and keeps the label', () => {
     const tree: Arvore = {
       ...staticTrees[0],
       tolerancia_seca_1a5: null,
@@ -542,7 +562,7 @@ describe('TreeDetailModal unassessed attributes', () => {
 
     const seca = item('tolerancia_seca_1a5');
     expect(within(seca).getByText('Seca')).toBeInTheDocument();
-    expect(within(seca).getByText('Não avaliado')).toBeInTheDocument();
+    expect(within(seca).getByText(ROTULO_EVIDENCIA_INSUFICIENTE)).toBeInTheDocument();
     expect(seca.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(0);
 
     const encharcamento = item('tolerancia_encharcamento_1a5');
@@ -563,8 +583,10 @@ describe('TreeDetailModal unassessed attributes', () => {
     render(<TreeDetailModal arvore={tree} isOpen onClose={vi.fn()} />);
 
     for (const campo of notas) {
-      expect(within(item(campo)).getByText('Não avaliado')).toBeInTheDocument();
+      expect(within(item(campo)).getByText(rotuloSemDado(campo))).toBeInTheDocument();
     }
+    expect(within(item('tolerancia_ventos_fortes_1a5')).getByText('Não avaliado')).toBeInTheDocument();
+    expect(within(item('tolerancia_compactacao_solo_1a5')).getByText(ROTULO_EVIDENCIA_INSUFICIENTE)).toBeInTheDocument();
   });
 });
 

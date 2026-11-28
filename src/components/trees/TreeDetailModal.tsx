@@ -1,13 +1,19 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Arvore } from '../../types/tree';
 import type { ProvenanceMap } from '../../types/provenance';
-import { formatProjection, ROTULO_SEM_DADO } from '../../lib/provenance';
+import { ehRotuloSemDado, formatProjection, ROTULO_SEM_DADO } from '../../lib/provenance';
 import { formatMedida } from '../../lib/format';
 import { contarOrigens } from '../../lib/resumoOrigem';
 import { useTreeProvenance } from '../../hooks/useTreeProvenance';
+import { useTreeServices } from '../../hooks/useTreeServices';
+import { useTreeCarbon, type TreeCarbonResult } from '../../hooks/useTreeCarbon';
+import { linhasCarbono, temCarbono } from '../../lib/carbono';
+import { CarbonoArmazenado } from './ficha/CarbonoArmazenado';
+import { ServicosEcossistemicos } from './ficha/ServicosEcossistemicos';
 import { Modal } from '../ui/Modal';
 import { ProvenanceBadge } from './ProvenanceBadge';
 import { TreePhoto } from './TreePhoto';
+import { CreditoImagem } from './CreditoImagem';
 import { ABAS_FICHA, HORIZONTES_PROJECAO, valorParaSelo, type AbaFicha, type AbaId, type CampoSelo, type GrupoFicha } from './ficha/abas';
 import { FichaAbas } from './ficha/FichaAbas';
 import { EscalaNota } from './ficha/EscalaNota';
@@ -82,19 +88,23 @@ function camposComValor(arvore: Arvore, campos: CampoSelo[]) {
   return campos.map(({ campo, rotulo }) => ({ campo, rotulo, valor: valorParaSelo(arvore, campo) }));
 }
 
-function AtributoTile({ campo, label, valor, selos }: {
+function AtributoTile({ campo, label, valor, nota, selos }: {
   /** Campo principal do tile, exposto em `data-campo`. */
   campo: keyof Arvore;
   label: string;
   valor: string;
+  /** Ressalva fixa do atributo (ex.: bifurcação não é altura livre). */
+  nota?: string;
   selos: ReactNode;
 }) {
+  const lacuna = ehRotuloSemDado(valor);
   return (
     <div data-campo={campo} className="min-w-0 rounded-[10px] bg-muted px-[11px] py-[9px]">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`text-[15px] font-semibold [overflow-wrap:anywhere] ${valor === ROTULO_SEM_DADO ? 'text-muted-foreground' : 'text-foreground'}`}>
+      <div className={`[overflow-wrap:anywhere] ${lacuna ? 'text-[13px] font-medium leading-snug text-muted-foreground' : 'text-[15px] font-semibold text-foreground'}`}>
         {valor}
       </div>
+      {nota && <div className="text-[11px] leading-snug text-muted-foreground">{nota}</div>}
       {selos}
     </div>
   );
@@ -222,12 +232,27 @@ const INDICADORES = [
   },
 ] as const;
 
-function indicadoresExibidos(arvore: Arvore) {
-  return INDICADORES.filter(indicador => arvore[indicador.campo] != null);
+/** Estoques aos 10 anos que a tabela de carbono 10/20/30 substitui quando a camada R107 está disponível. */
+const CAMPOS_ESTOQUE = new Set<string>(['biomassa_aerea_10a_kg', 'carbono_armazenado_10a_kg', 'co2e_10a_kg']);
+
+/** A tabela de carbono aparece (ou está carregando): os três estoques de 10 anos saem dos indicadores. */
+function usaTabelaCarbono(carbono: TreeCarbonResult): boolean {
+  return temCarbono(carbono.carbono) || carbono.loading;
 }
 
-function PainelCrescimento({ arvore, provenance, disponivel }: { arvore: Arvore; provenance: ProvenanceMap; disponivel: boolean }) {
-  const indicadores = indicadoresExibidos(arvore);
+function indicadoresExibidos(arvore: Arvore, carbono: TreeCarbonResult) {
+  const semEstoque = usaTabelaCarbono(carbono);
+  return INDICADORES.filter(indicador =>
+    arvore[indicador.campo] != null && !(semEstoque && CAMPOS_ESTOQUE.has(indicador.campo)));
+}
+
+function PainelCrescimento({ arvore, provenance, disponivel, carbono }: {
+  arvore: Arvore;
+  provenance: ProvenanceMap;
+  disponivel: boolean;
+  carbono: TreeCarbonResult;
+}) {
+  const indicadores = indicadoresExibidos(arvore, carbono);
 
   return (
     <>
@@ -235,6 +260,12 @@ function PainelCrescimento({ arvore, provenance, disponivel }: { arvore: Arvore;
         <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground font-sans!">DAP e altura projetados</h4>
         <GrowthProjectionTable arvore={arvore} provenance={provenance} disponivel={disponivel} />
       </div>
+
+      {carbono.carbono && temCarbono(carbono.carbono) ? (
+        <CarbonoArmazenado carbono={carbono.carbono} />
+      ) : carbono.loading ? (
+        <p className="text-xs text-muted-foreground">Carregando biomassa e carbono…</p>
+      ) : null}
 
       {indicadores.length > 0 && (
         <div className="flex flex-col gap-2">
@@ -317,6 +348,7 @@ function Grupo({ grupo, arvore, provenance, disponivel }: {
               campo={item.campos[0].campo}
               label={item.rotulo}
               valor={item.valor(arvore)}
+              nota={item.nota}
               selos={<SelosDoCampo campos={camposComValor(arvore, item.campos)} provenance={provenance} disponivel={disponivel} />}
             />
           );
@@ -327,13 +359,13 @@ function Grupo({ grupo, arvore, provenance, disponivel }: {
 }
 
 /** "N atributos" ou "N atributos · M não avaliados": itens exibidos na aba e quantos mostram a lacuna. */
-function contagemDaAba(aba: AbaFicha, arvore: Arvore, provenance: ProvenanceMap): string {
+function contagemDaAba(aba: AbaFicha, arvore: Arvore, provenance: ProvenanceMap, carbono: TreeCarbonResult): string {
   let total = 0;
   let semDado = 0;
   for (const grupo of aba.grupos) {
     for (const item of grupo.itens) {
       total += 1;
-      const lacuna = item.tipo === 'escala' ? arvore[item.campo] == null : item.valor(arvore) === ROTULO_SEM_DADO;
+      const lacuna = item.tipo === 'escala' ? arvore[item.campo] == null : ehRotuloSemDado(item.valor(arvore));
       if (lacuna) semDado += 1;
     }
   }
@@ -344,10 +376,19 @@ function contagemDaAba(aba: AbaFicha, arvore: Arvore, provenance: ProvenanceMap)
         if (celula.formato.valor === ROTULO_SEM_DADO) semDado += 1;
       }
     }
-    total += indicadoresExibidos(arvore).length;
+    total += indicadoresExibidos(arvore, carbono).length;
+    if (temCarbono(carbono.carbono)) {
+      for (const linha of linhasCarbono(carbono.carbono)) {
+        for (const valor of linha.valores) {
+          total += 1;
+          if (valor == null) semDado += 1;
+        }
+      }
+    }
   }
   const texto = `${total} atributos`;
-  return semDado > 0 ? `${texto} · ${semDado} não avaliados` : texto;
+  const comLacunas = semDado > 0 ? `${texto} · ${semDado} não avaliados` : texto;
+  return aba.id === 'beneficios' ? `${comLacunas} · serviços ambientais quantitativos` : comLacunas;
 }
 
 export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleFavorite }: TreeDetailModalProps) {
@@ -370,6 +411,8 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
   // Proveniência só é consultada com a ficha aberta. `disponivel` distingue "consulta resolvida (talvez
   // sem registros)" de "Supabase ausente ou consulta falhou": só no primeiro caso há "Origem não registrada".
   const { provenance, disponivel } = useTreeProvenance(isOpen && displayArvore ? displayArvore.id : null);
+  const servicos = useTreeServices(isOpen && displayArvore ? displayArvore.id : null);
+  const carbono = useTreeCarbon(isOpen && displayArvore ? displayArvore.id : null);
   if (!displayArvore) return null;
 
   const nativa = displayArvore.origem === 'Nativa BR';
@@ -378,11 +421,15 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
     <Modal isOpen={isOpen} onClose={onClose} maxWidth="max-w-3xl">
       <div className="relative">
         <div className="flex flex-col sm:flex-row sm:items-center sm:gap-5 sm:px-6 sm:pt-6">
-          <TreePhoto
-            foto={displayArvore.foto}
-            alt={displayArvore.nome_popular}
-            className="h-44 w-full sm:h-[150px] sm:w-[200px] sm:shrink-0 sm:rounded-xl"
-          />
+          <div className="flex flex-col sm:w-[200px] sm:shrink-0">
+            <TreePhoto
+              foto={displayArvore.foto}
+              imagem={displayArvore.imagem}
+              alt={displayArvore.nome_popular}
+              className="h-44 w-full sm:h-[150px] sm:w-[200px] sm:rounded-xl"
+            />
+            <CreditoImagem foto={displayArvore.foto} imagem={displayArvore.imagem} className="px-4 pt-1 sm:px-0" />
+          </div>
           <div className="min-w-0 px-4 pt-3.5 sm:px-0 sm:pr-24 sm:pt-0">
             <h2 className="text-primary text-[22px] font-bold leading-tight font-display sm:text-[26px]">{displayArvore.nome_popular}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -442,7 +489,7 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
             <div>
               <h3 className="text-lg font-semibold text-foreground">{definicao.titulo}</h3>
               <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{definicao.descricao}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">{contagemDaAba(definicao, displayArvore, provenance)}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{contagemDaAba(definicao, displayArvore, provenance, carbono)}</p>
             </div>
 
             {definicao.grupos.map(grupo => (
@@ -452,8 +499,12 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
               </Fragment>
             ))}
 
+            {definicao.id === 'beneficios' && (
+              <ServicosEcossistemicos servicos={servicos.servicos} loading={servicos.loading} indisponivel={servicos.indisponivel} />
+            )}
+
             {definicao.id === 'crescimento' && (
-              <PainelCrescimento arvore={displayArvore} provenance={provenance} disponivel={disponivel} />
+              <PainelCrescimento arvore={displayArvore} provenance={provenance} disponivel={disponivel} carbono={carbono} />
             )}
 
             {definicao.id === 'geral' && (

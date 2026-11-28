@@ -4,7 +4,8 @@ export interface Arvore {
   nome_cientifico: string;
   nome_popular: string;
   origem: 'Nativa BR' | 'Exótica';
-  decidua_perenifolia: 'Perenifólia' | 'Decídua' | 'Semidecídua' | null;
+  /** Perenifólia, Decídua ou Semidecídua; o R107 pode qualificar (ex.: "Variável: perenifólia a semidecídua"). */
+  decidua_perenifolia: DeciduaPerenifolia | null;
   epoca_floracao: string | null;
   epoca_frutificacao: string | null;
   altura_adulta_max_m: number | null;
@@ -69,10 +70,55 @@ export interface Arvore {
   evidencia_bvoc?: string | null;
   confianca_bvoc?: ConfiancaBvoc | null;
   exibir_aviso_bvoc?: boolean | null;
+  /** Imagem principal hospedada (tree_images, carga R111), com tipo, rótulo e crédito. Ausente no fallback estático. */
+  imagem?: ImagemArvore | null;
 }
 
 export type ClasseBvoc = 'baixo' | 'moderado' | 'alto' | 'desconhecido' | 'indeterminado';
 
-export type ConfiancaBvoc = 'baixa' | 'baixa-média' | 'média' | 'média-alta';
+/** As quatro do formulário ou o texto qualificado do R107 (ex.: "baixa para espécie; proxy de gênero"). */
+export type ConfiancaBvoc = 'baixa' | 'baixa-média' | 'média' | 'média-alta' | (string & {});
+
+/** As três categorias ou o texto qualificado do R107 (sempre começa por uma delas ou por "Variável"). */
+export type DeciduaPerenifolia = 'Perenifólia' | 'Decídua' | 'Semidecídua' | (string & {});
+
+export type TipoVisual =
+  | 'principal_R107'
+  | 'imagem_botanica_apoio'
+  | 'ilustracao_especie'
+  | 'foto_provisoria_especie'
+  | 'secundaria_R105';
+
+/** Imagem principal da espécie (public.tree_images). */
+export interface ImagemArvore {
+  tipo_visual: TipoVisual;
+  /** Rótulo do mapa visual R111 (ex.: "Ilustração orientativa — não é fotografia"). */
+  rotulo: string;
+  autor: string | null;
+  licenca: string | null;
+  licenca_url: string | null;
+  fonte_url: string | null;
+  credito: string | null;
+  url_original: string;
+  url_web: string;
+  /** Imagem a mostrar se a principal falhar (ex.: ID 142). */
+  url_reserva: string | null;
+  /** Hashes do original e da cópia exibida: diferentes = cópia redimensionada (declarar a mudança, CC BY-SA). */
+  sha256_original?: string | null;
+  sha256_web?: string | null;
+}
+
+/**
+ * Metadados R111 só valem enquanto `foto` aponta para a cópia hospedada: se o admin trocou a foto,
+ * a ficha mostra a foto nova sem o rótulo e o crédito da imagem anterior.
+ */
+export function imagemVigente(foto: string | null, imagem: ImagemArvore | null | undefined): ImagemArvore | null {
+  if (!imagem) return null;
+  return foto === imagem.url_web ? imagem : null;
+}
+
+/** Colunas de tree_images lidas pelo app (embed `imagens:tree_images(...)`). */
+export const COLUNAS_IMAGEM =
+  'tipo_visual,rotulo,autor,licenca,licenca_url,fonte_url,credito,url_original,url_web,url_reserva,sha256_original,sha256_web';
 
 export type FiltroAtributo = 'todos' | 'nativas' | 'sem_espinhos';

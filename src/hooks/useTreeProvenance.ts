@@ -16,6 +16,14 @@ const COLUNAS = [
   'fonte',
   'observacao',
   'valor_alterado_em',
+  'estado',
+  'classe',
+  'url_publica',
+  'localizador',
+  'apoio',
+  'limite',
+  'qualificador',
+  'acao_app',
 ].join(', ');
 
 const EMPTY_MAP: ProvenanceMap = {};
