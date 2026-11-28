@@ -89,6 +89,20 @@ export interface EliminatoryResult {
   pendencias: string[];
 }
 
+/** Resultado completo das eliminatórias, para a resposta da Edge Function e para auditoria. */
+export interface EliminatoryDetail extends EliminatoryResult {
+  /** Critérios violados por valor conhecido (vazio quando a espécie não é eliminada). */
+  violados: string[];
+  /**
+   * Critérios do local decididos com valor estimado (estado R107 de estimativa). A classificação
+   * não muda; a interface avisa para confirmar no local, como pede o R107 ("uso apenas com aviso").
+   */
+  criteriosEstimados: string[];
+}
+
+/** Aviso exibido com `criteriosEstimados`. */
+export const TEXTO_CRITERIO_ESTIMADO = 'estimativa preventiva — confirmar no local';
+
 // Nomes de critério das pendências ("<Critério>: não avaliado").
 const CRITERIO = {
   faixa: 'Faixa de serviço mínima',
@@ -110,6 +124,24 @@ const CRITERIO = {
 } as const;
 
 /**
+ * Texto da pendência por critério, conforme a política do R107 para lacunas: compatibilidade
+ * de plantio (luz, seca, encharcamento, compactação) e segurança (espinhos, irritantes) têm
+ * textos próprios; os demais seguem "não avaliado".
+ */
+export const TEXTO_EVIDENCIA_INSUFICIENTE = 'evidência insuficiente — confirmar adequação do local';
+export const TEXTO_SEM_INFORMACAO_CONFIRMADA = 'sem informação confirmada';
+const TEXTO_PENDENCIA: Partial<Record<string, string>> = {
+  [CRITERIO.solPleno]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.meiaSombra]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.sombra]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.seca]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.encharcamento]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.compactacao]: TEXTO_EVIDENCIA_INSUFICIENTE,
+  [CRITERIO.espinhos]: TEXTO_SEM_INFORMACAO_CONFIRMADA,
+  [CRITERIO.irritantes]: TEXTO_SEM_INFORMACAO_CONFIRMADA,
+};
+
+/**
  * Aplica todas as regras eliminatórias acionadas pelas respostas.
  *
  * - Qualquer violação com valor conhecido → `eliminada`, mesmo que outro critério
@@ -121,38 +153,65 @@ const CRITERIO = {
  * que estão sem dado — inclusive quando a espécie sai eliminada; o status decide.
  */
 export function evaluateEliminatory(tree: Tree, answers: Answers): EliminatoryResult {
+  const { status, pendencias } = detalharEliminatorias(tree, answers);
+  return { status, pendencias };
+}
+
+/**
+ * Mesmas regras de `evaluateEliminatory`, com os critérios violados e os critérios decididos
+ * por valor estimado. `estimados` traz chaves `"<tree_id>:<campo>"` (como em `calculateScore`);
+ * sem ele, nenhum critério é marcado como estimado. A classificação não depende de `estimados`.
+ */
+export function detalharEliminatorias(
+  tree: Tree,
+  answers: Answers,
+  estimados: Set<string> = new Set(),
+): EliminatoryDetail {
   const violados: string[] = [];
   const naoAvaliados = new Set<string>(); // Set preserva a ordem de inserção
+  const decididosPorEstimativa = new Set<string>();
+
+  // Critério decidido com um valor conhecido: anota se o valor é estimado.
+  function consultou(criterio: string, campo: CampoArvore): void {
+    if (estimados.has(`${tree.id}:${campo}`)) decididosPorEstimativa.add(criterio);
+  }
 
   // Campo exigido por uma regra acionada: NULL fica pendente; valor conhecido que viola elimina.
-  function exigir<T>(criterio: string, valor: T | null | undefined, viola: (v: T) => boolean): void {
-    if (valor == null) naoAvaliados.add(criterio);
-    else if (viola(valor)) violados.push(criterio);
+  function exigir<K extends CampoArvore>(criterio: string, campo: K, viola: (v: NonNullable<Tree[K]>) => boolean): void {
+    const valor = tree[campo];
+    if (valor == null) {
+      naoAvaliados.add(criterio);
+      return;
+    }
+    consultou(criterio, campo);
+    if (viola(valor as NonNullable<Tree[K]>)) violados.push(criterio);
   }
 
   // ── Grupo 2: Espaço físico ──
 
   if (answers.q2_2) {
     const available = rangeUpperBound(answers.q2_2);
-    exigir(CRITERIO.faixa, tree.faixa_serv_min_m_recomendada, (v) => v > available);
+    exigir(CRITERIO.faixa, 'faixa_serv_min_m_recomendada', (v) => v > available);
   }
   if (answers.q2_3 === 'sim' && answers.q2_1) {
     const effectiveWidth = rangeUpperBound(answers.q2_1) - 1.20;
-    exigir(CRITERIO.faixa, tree.faixa_serv_min_m_recomendada, (v) => v > effectiveWidth);
+    exigir(CRITERIO.faixa, 'faixa_serv_min_m_recomendada', (v) => v > effectiveWidth);
   }
   if (answers.q2_4) {
     const available = rangeUpperBound(answers.q2_4);
-    exigir(CRITERIO.berco, tree.berco_area_min_m2_recomendada, (v) => v > available);
+    exigir(CRITERIO.berco, 'berco_area_min_m2_recomendada', (v) => v > available);
   }
   if (answers.q2_5 && answers.q2_5 !== 'nao') {
     if (answers.q2_5 === 'sim_convencional' && answers.q2_6 === 'lt_4') {
-      exigir(CRITERIO.fiacao, tree.compat_fiacao, (v) => v === 'N');
+      exigir(CRITERIO.fiacao, 'compat_fiacao', (v) => v === 'N');
     } else if (answers.q2_5 === 'sim_protegida' || answers.q2_6 === 'gt_4') {
       // Elimina só compat 'N' ∧ porte 'Grande', em lógica de três valores
       // (null = desconhecido): um lado conhecido e falso já aprova, qualquer que
       // seja o outro; sem lado falso, cada lado desconhecido vira pendência.
       const compatN = tree.compat_fiacao == null ? null : tree.compat_fiacao === 'N';
       const porteGrande = tree.porte_altura_classe == null ? null : tree.porte_altura_classe === 'Grande';
+      if (compatN !== null) consultou(CRITERIO.fiacao, 'compat_fiacao');
+      if (porteGrande !== null) consultou(CRITERIO.porte, 'porte_altura_classe');
       if (compatN === true && porteGrande === true) {
         violados.push(CRITERIO.fiacao);
       } else if (compatN !== false && porteGrande !== false) {
@@ -162,57 +221,83 @@ export function evaluateEliminatory(tree: Tree, answers: Answers): EliminatoryRe
     }
   }
   if (answers.q2_7 === 'nenhum' || answers.q2_7 === 'lt_2') {
-    exigir(CRITERIO.copa, tree.copa_classe, (v) => v === 'Grande');
+    exigir(CRITERIO.copa, 'copa_classe', (v) => v === 'Grande');
   }
   if (answers.q2_8a === 'lt_6') {
-    exigir(CRITERIO.porte, tree.porte_altura_classe, (v) => v === 'Grande');
+    exigir(CRITERIO.porte, 'porte_altura_classe', (v) => v === 'Grande');
   }
   if (answers.q2_8b === 'lt_4') {
-    exigir(CRITERIO.copa, tree.copa_classe, (v) => v === 'Grande');
+    exigir(CRITERIO.copa, 'copa_classe', (v) => v === 'Grande');
   }
   // q2_8c: guia rebaixada < 1,5m — elimina qualquer árvore (NBR 9050)
   if (answers.q2_8c === 'lt_1_5') violados.push('Guia rebaixada');
   // q2_8d: boca-de-lobo < 1,5m — elimina árvores com alto potencial de dano à calçada
   if (answers.q2_8d === 'lt_1_5') {
-    exigir(CRITERIO.dano, tree.potencial_dano_calcada_1a5, (v) => v >= 4);
+    exigir(CRITERIO.dano, 'potencial_dano_calcada_1a5', (v) => v >= 4);
   }
 
   // ── Grupo 3: Condições ecológicas (eliminatório conforme planilha) ──
 
-  if (answers.q3_1 === 'sol_pleno') exigir(CRITERIO.solPleno, tree.tolerancia_sol_pleno, (v) => v === false);
-  if (answers.q3_1 === 'meia_sombra') exigir(CRITERIO.meiaSombra, tree.tolerancia_meia_sombra, (v) => v === false);
-  if (answers.q3_1 === 'sombra') exigir(CRITERIO.sombra, tree.tolerancia_sombra, (v) => v === false);
+  if (answers.q3_1 === 'sol_pleno') exigir(CRITERIO.solPleno, 'tolerancia_sol_pleno', (v) => v === false);
+  if (answers.q3_1 === 'meia_sombra') exigir(CRITERIO.meiaSombra, 'tolerancia_meia_sombra', (v) => v === false);
+  if (answers.q3_1 === 'sombra') exigir(CRITERIO.sombra, 'tolerancia_sombra', (v) => v === false);
 
   if (answers.q3_2 === 'seco') {
-    exigir(CRITERIO.seca, tree.tolerancia_seca_1a5, (v) => v <= 2);
+    exigir(CRITERIO.seca, 'tolerancia_seca_1a5', (v) => v <= 2);
   }
   if (answers.q3_2 === 'encharcado') {
-    exigir(CRITERIO.encharcamento, tree.tolerancia_encharcamento_1a5, (v) => v <= 3);
+    exigir(CRITERIO.encharcamento, 'tolerancia_encharcamento_1a5', (v) => v <= 3);
   }
   if (answers.q3_3 === 'ruim') {
-    exigir(CRITERIO.compactacao, tree.tolerancia_compactacao_solo_1a5, (v) => v <= 3);
+    exigir(CRITERIO.compactacao, 'tolerancia_compactacao_solo_1a5', (v) => v <= 3);
   }
   if (answers.q3_4 === 'nao') {
-    exigir(CRITERIO.seca, tree.tolerancia_seca_1a5, (v) => v <= 2);
+    exigir(CRITERIO.seca, 'tolerancia_seca_1a5', (v) => v <= 2);
   }
 
   // ── Grupo 4: Preferências (eliminatório conforme planilha) ──
 
   if (answers.q4_1 === 'sim') {
-    exigir(CRITERIO.sujeira, tree.potencial_sujeira_1a5, (v) => v >= 3);
+    exigir(CRITERIO.sujeira, 'potencial_sujeira_1a5', (v) => v >= 3);
   }
   if (answers.q4_2 === 'sim') {
-    exigir(CRITERIO.espinhos, tree.presenca_espinhos, (v) => v === true);
-    exigir(CRITERIO.irritantes, tree.presenca_subst_irritantes, (v) => v === true);
+    exigir(CRITERIO.espinhos, 'presenca_espinhos', (v) => v === true);
+    exigir(CRITERIO.irritantes, 'presenca_subst_irritantes', (v) => v === true);
   }
   if (answers.q4_3 === 'sim') {
-    exigir(CRITERIO.fauna, tree.atracao_fauna_1a5, (v) => v >= 4);
+    exigir(CRITERIO.fauna, 'atracao_fauna_1a5', (v) => v >= 4);
   }
 
-  const pendencias = [...naoAvaliados].map((criterio) => `${criterio}: não avaliado`);
-  if (violados.length > 0) return { status: 'eliminada', pendencias };
-  if (pendencias.length > 0) return { status: 'requer_avaliacao', pendencias };
-  return { status: 'aprovada', pendencias };
+  const pendencias = [...naoAvaliados].map((criterio) => `${criterio}: ${TEXTO_PENDENCIA[criterio] ?? 'não avaliado'}`);
+  const criteriosEstimados = [...decididosPorEstimativa];
+  const status: EliminatoryStatus = violados.length > 0
+    ? 'eliminada'
+    : pendencias.length > 0 ? 'requer_avaliacao' : 'aprovada';
+  return { status, pendencias, violados, criteriosEstimados };
+}
+
+// ── Folhagem ──
+
+export type ClasseFolhagem = 'perenifolia' | 'decidua' | 'semidecidua' | 'variavel';
+
+/**
+ * Lê a folhagem sem alterar o texto do R107. Um texto que cita uma só classe vale essa classe,
+ * mesmo com observação ("Semidecídua (referência var. reitzii)"). Texto que cita mais de uma
+ * classe ou começa por "Variável" é `variavel`. Texto sem classe reconhecível (ou NULL) → null.
+ * Espelha src/lib/folhagem.ts (a Edge Function não importa de src/).
+ */
+export function classificarFolhagem(texto: string | null | undefined): ClasseFolhagem | null {
+  if (texto == null) return null;
+  const minusculo = texto.toLowerCase();
+  // "semidecídua"/"semicaducifólia" contêm "decídua"/"caducifólia": tirar antes de procurar decídua.
+  const semSemi = minusculo.replace(/semidec[ií]dua|semicaducif[oó]lia/g, ' ');
+  const classes = new Set<ClasseFolhagem>();
+  if (semSemi !== minusculo) classes.add('semidecidua');
+  if (/perenif[oó]lia/.test(minusculo)) classes.add('perenifolia');
+  if (/dec[ií]dua|caducif[oó]lia/.test(semSemi)) classes.add('decidua');
+  if (classes.size === 0) return null;
+  if (classes.size > 1 || minusculo.trimStart().startsWith('variável')) return 'variavel';
+  return [...classes][0];
 }
 
 // ── Classificatory Scoring ──
@@ -232,6 +317,32 @@ export interface ScoreCriterion {
 }
 
 const SUFIXO_NAO_AVALIADO = ' (não avaliado)';
+/** Nota no item "Objetivo(s) de plantio" quando a baixa manutenção usa folhagem variável. */
+export const SUFIXO_FOLHAGEM_VARIAVEL = '(folhagem variável: avaliada pela sujeira)';
+
+/**
+ * Estados da proveniência R107 (aba Proveniencia_9576) que marcam um valor como estimado:
+ * estimativa/cenário e as notas condicionais R107 derivadas de evidência publicada.
+ */
+export const ESTADOS_ESTIMADOS = [
+  'estimativa_ou_cenario',
+  'estimativa_contextual_com_evidencia_publicada_R107',
+] as const;
+
+/**
+ * Filtro PostgREST (`.or(...)`) das linhas de `tree_value_provenance` com valor estimado:
+ * pelo `estado` (carga R107) ou, só nas linhas sem `estado` (anteriores ao R107), pela `origem`
+ * `estimated*`. Com `estado` preenchido a `origem` não decide, para que legado e cálculo nunca
+ * entrem como estimativa.
+ */
+export const FILTRO_PROVENIENCIA_ESTIMADA =
+  `estado.in.(${ESTADOS_ESTIMADOS.join(',')}),and(estado.is.null,origem.like.estimated*)`;
+
+/** Mesma regra do filtro, para uma linha já lida (scripts de auditoria e testes). */
+export function ehValorEstimado(linha: { estado?: string | null; origem?: string | null }): boolean {
+  if (linha.estado) return (ESTADOS_ESTIMADOS as readonly string[]).includes(linha.estado);
+  return (linha.origem ?? '').startsWith('estimated');
+}
 
 /**
  * Pontua a espécie com as mesmas fórmulas e máximos de antes, mas um campo NULL
@@ -402,6 +513,7 @@ export function calculateScore(
     let totalPts = 0;
     let cotasComCampo = 0;
     let cotasNulas = 0;
+    let folhagemVariavel = false;
     const usados: CampoArvore[] = [];
 
     const cotaPorNota = (campo: CampoArvore, valor: number | null, fracao: (v: number) => number) => {
@@ -424,14 +536,20 @@ export function calculateScore(
         cotaPorNota('atracao_fauna_1a5', tree.atracao_fauna_1a5, (v) => v / 5);
       } else if (obj === 'baixa_manutencao') {
         // Perenifólia vale a cota inteira; decídua/semidecídua usa a sujeira.
-        // Sem a fenologia (NULL) a cota é NULL — não se infere pela sujeira.
-        if (tree.decidua_perenifolia == null) {
+        // Folhagem variável (ex.: "Variável: perenifólia a semidecídua") não é lida nem como
+        // perenifólia nem como decídua: a cota usa só a sujeira, que mede a queda de folhas e frutos.
+        // Sem a fenologia (NULL ou texto sem classe) a cota é NULL — não se infere pela sujeira.
+        const folhagem = classificarFolhagem(tree.decidua_perenifolia);
+        if (folhagem == null) {
           cotasComCampo += 1;
           cotasNulas += 1;
-        } else if (tree.decidua_perenifolia === 'Perenifólia') {
+        } else if (folhagem === 'perenifolia') {
           cotasComCampo += 1;
           usados.push('decidua_perenifolia');
           totalPts += quota;
+        } else if (folhagem === 'variavel') {
+          folhagemVariavel = true;
+          cotaPorNota('potencial_sujeira_1a5', tree.potencial_sujeira_1a5, (v) => (6 - v) / 5);
         } else {
           usados.push('decidua_perenifolia');
           cotaPorNota('potencial_sujeira_1a5', tree.potencial_sujeira_1a5, (v) => (6 - v) / 5);
@@ -449,7 +567,12 @@ export function calculateScore(
     if (cotasComCampo > 0 && cotasNulas === cotasComCampo) {
       add({ label: label + SUFIXO_NAO_AVALIADO, points: 0, maxPoints: 20, status: 'nao_avaliado' });
     } else {
-      add({ label, points: Math.round(totalPts), maxPoints: 20, status: statusDe(usados) });
+      add({
+        label: folhagemVariavel ? `${label} ${SUFIXO_FOLHAGEM_VARIAVEL}` : label,
+        points: Math.round(totalPts),
+        maxPoints: 20,
+        status: statusDe(usados),
+      });
     }
   }
 

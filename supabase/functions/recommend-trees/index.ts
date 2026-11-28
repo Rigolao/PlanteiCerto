@@ -2,13 +2,15 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   buildCriteriaSummary,
   calculateScore,
-  evaluateEliminatory,
+  detalharEliminatorias,
+  FILTRO_PROVENIENCIA_ESTIMADA,
   type Answers,
   type ScoreCriterion,
   type Tree,
 } from './rules.ts';
 
-type ScoredTree = Tree & { score: number; scoreBreakdown: ScoreCriterion[] };
+// `criterios_estimados`: critérios do local decididos com valor estimado (aviso "confirmar no local").
+type ScoredTree = Tree & { score: number; scoreBreakdown: ScoreCriterion[]; criterios_estimados: string[] };
 type PendingTree = ScoredTree & { pendencias: string[] };
 
 const allowedOrigins = Deno.env.get('ALLOWED_ORIGINS')?.split(',').map((o) => o.trim()) ?? [
@@ -29,7 +31,8 @@ function corsHeaders(origin: string | null): Record<string, string> {
 const PROVENANCE_PAGE_SIZE = 1000;
 
 /**
- * Chaves "<tree_id>:<campo>" dos valores marcados como estimados (origem `estimated*`).
+ * Chaves "<tree_id>:<campo>" dos valores marcados como estimados (estado R107 de estimativa,
+ * ou origem `estimated*` nas linhas anteriores ao R107).
  * É só metadado de apresentação da pontuação: se a consulta falhar, devolve conjunto vazio e
  * a recomendação segue sem o selo de estimativa em vez de cair.
  */
@@ -41,8 +44,8 @@ async function loadEstimatedValues(
     for (let from = 0; ; from += PROVENANCE_PAGE_SIZE) {
       const { data, error } = await supabase
         .from('tree_value_provenance')
-        .select('tree_id,campo,origem')
-        .like('origem', 'estimated%')
+        .select('tree_id,campo')
+        .or(FILTRO_PROVENIENCIA_ESTIMADA)
         .order('tree_id')
         .order('campo')
         .range(from, from + PROVENANCE_PAGE_SIZE - 1);
@@ -60,6 +63,30 @@ async function loadEstimatedValues(
     }));
     return new Set<string>();
   }
+}
+
+/** Colunas de tree_images devolvidas com cada espécie (mesma lista de COLUNAS_IMAGEM no front). */
+const IMAGE_COLUMNS =
+  'tipo_visual,rotulo,autor,licenca,licenca_url,fonte_url,credito,url_original,url_web,url_reserva,sha256_original,sha256_web';
+
+/**
+ * Espécies ativas com a imagem principal (`imagem`, carga R111). Se tree_images ainda não existir,
+ * segue com a consulta simples: a imagem é só apresentação e não entra na pontuação.
+ */
+async function loadActiveTrees(supabase: ReturnType<typeof createClient>) {
+  const withImages = await supabase
+    .from('trees')
+    .select(`*, imagens:tree_images(${IMAGE_COLUMNS})`)
+    .eq('ativa', true)
+    .eq('imagens.papel', 'principal');
+  if (!withImages.error && withImages.data) {
+    const data = withImages.data.map(({ imagens, ...tree }: Record<string, unknown> & { imagens?: unknown[] | null }) => ({
+      ...tree,
+      imagem: imagens?.[0] ?? null,
+    }));
+    return { data, error: null };
+  }
+  return await supabase.from('trees').select('*').eq('ativa', true);
 }
 
 // ── Main Handler ──
@@ -89,7 +116,7 @@ Deno.serve(async (req: Request) => {
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const { data: allTrees, error } = await supabase.from('trees').select('*').eq('ativa', true);
+    const { data: allTrees, error } = await loadActiveTrees(supabase);
 
     if (error) {
       console.error(JSON.stringify({ event: 'recommendation_error', reason: 'db_query_failed', details: error.message }));
@@ -112,14 +139,14 @@ Deno.serve(async (req: Request) => {
     let eliminatedCount = 0;
 
     for (const tree of trees) {
-      const { status, pendencias } = evaluateEliminatory(tree, answers);
+      const { status, pendencias, criteriosEstimados } = detalharEliminatorias(tree, answers, estimados);
       if (status === 'eliminada') {
         eliminatedCount++;
         continue;
       }
 
       const { score, breakdown } = calculateScore(tree, answers, estimados);
-      const scored: ScoredTree = { ...tree, score, scoreBreakdown: breakdown };
+      const scored: ScoredTree = { ...tree, score, scoreBreakdown: breakdown, criterios_estimados: criteriosEstimados };
       if (status === 'aprovada') approved.push(scored);
       else pendingReview.push({ ...scored, pendencias });
     }
