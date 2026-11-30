@@ -4,7 +4,10 @@ import {
   FILTRO_PROVENIENCIA_ESTIMADA,
   MAX_SCORE,
   SUFIXO_FOLHAGEM_VARIAVEL,
+  TEXTO_PENDENCIA_BAIXA_CONFIANCA,
+  classificarLinhaProveniencia,
   ehValorEstimado,
+  montarClassesProveniencia,
   calculateScore,
   classificarFolhagem,
   detalharEliminatorias,
@@ -1160,33 +1163,123 @@ describe('detalharEliminatorias — violações e critérios decididos por estim
   it('aprovada com valor estimado: a classificação não muda e o critério vem marcado', () => {
     const especie = tree({ id: 12, compat_fiacao: 'C', faixa_serv_min_m_recomendada: 1 });
     const estimados = new Set(['12:compat_fiacao', '12:faixa_serv_min_m_recomendada']);
-    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, estimados);
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, { estimados });
     expect(detalhe).toEqual({
       status: 'aprovada',
       pendencias: [],
       violados: [],
+      violadosBaixaConfianca: [],
+      criteriosBaixaConfianca: [],
       criteriosEstimados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'],
+      criteriosLegados: [],
     });
     expect(detalharEliminatorias(especie, calcadaEstreitaComFiacao).criteriosEstimados).toEqual([]);
   });
 
   it('valor NULL nunca é marcado como estimado: vira pendência', () => {
     const especie = tree({ id: 13, compat_fiacao: null });
-    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, new Set(['13:compat_fiacao']));
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, { estimados: new Set(['13:compat_fiacao']) });
     expect(detalhe.status).toBe('requer_avaliacao');
     expect(detalhe.criteriosEstimados).not.toContain('Compatibilidade com fiação');
   });
 
-  it('fiação protegida: marca compatibilidade e porte estimados que foram consultados', () => {
+  it('fiação protegida: o lado que atendeu (porte não grande) decide e marca a estimativa', () => {
     const especie = tree({ id: 14, compat_fiacao: 'N', porte_altura_classe: 'Médio' });
     const detalhe = detalharEliminatorias(
       especie,
       { q2_5: 'sim_protegida' },
-      new Set(['14:compat_fiacao', '14:porte_altura_classe']),
+      { estimados: new Set(['14:compat_fiacao', '14:porte_altura_classe']) },
     );
     expect(detalhe).toMatchObject({
       status: 'aprovada',
-      criteriosEstimados: ['Compatibilidade com fiação', 'Porte'],
+      criteriosEstimados: ['Compatibilidade com fiação'],
     });
+  });
+});
+
+describe('baixa confiança e legado (decisão do orientador, 30/11)', () => {
+  const calcadaEstreitaComFiacao: Answers = {
+    q2_2: '1_2', q2_5: 'sim_convencional', q2_6: 'lt_4', q3_1: 'sol_pleno',
+  };
+  const calcadaAmpla: Answers = {
+    q2_1: 'gt_4', q2_2: 'gt_4', q2_3: 'sim', q2_4: 'gt_2', q2_5: 'nao', q2_7: 'gt_2', q3_1: 'sol_pleno',
+  };
+
+  it('violação só por estimativa de baixa confiança não elimina: vai para avaliação técnica', () => {
+    // Como as 25 espécies novas: fiação N e faixa 3 m, ambas estimativas de baixa confiança.
+    const angico = tree({ id: 199, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    const baixa = new Set(['199:compat_fiacao', '199:faixa_serv_min_m_recomendada']);
+    const detalhe = detalharEliminatorias(angico, calcadaEstreitaComFiacao, { estimados: baixa, baixaConfianca: baixa });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.violados).toEqual([]);
+    expect(detalhe.violadosBaixaConfianca).toEqual(['Faixa de serviço mínima', 'Compatibilidade com fiação']);
+    expect(detalhe.pendencias).toEqual([
+      `Faixa de serviço mínima: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`,
+      `Compatibilidade com fiação: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`,
+    ]);
+  });
+
+  it('uma violação com base suficiente elimina, mesmo havendo outra de baixa confiança', () => {
+    const especie = tree({ id: 20, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, {
+      baixaConfianca: new Set(['20:faixa_serv_min_m_recomendada']),
+      legados: new Set(['20:compat_fiacao']),
+    });
+    expect(detalhe.status).toBe('eliminada');
+    expect(detalhe.violados).toEqual(['Compatibilidade com fiação']);
+  });
+
+  it('aprovação só por estimativa de baixa confiança também vai para avaliação técnica', () => {
+    const especie = tree({ id: 201, faixa_serv_min_m_recomendada: 3, berco_area_min_m2_recomendada: 9 });
+    const baixa = new Set(['201:faixa_serv_min_m_recomendada', '201:berco_area_min_m2_recomendada']);
+    const detalhe = detalharEliminatorias(especie, calcadaAmpla, { estimados: baixa, baixaConfianca: baixa });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.criteriosBaixaConfianca).toEqual(['Faixa de serviço mínima', 'Área mínima de berço']);
+    expect(detalhe.criteriosEstimados).toEqual([]);
+  });
+
+  it('aprovação com dado legado continua aprovada e marca os critérios para a ressalva', () => {
+    const especie = tree({ id: 30, compat_fiacao: 'C', faixa_serv_min_m_recomendada: 1 });
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, {
+      legados: new Set(['30:compat_fiacao', '30:faixa_serv_min_m_recomendada', '30:tolerancia_sol_pleno']),
+    });
+    expect(detalhe.status).toBe('aprovada');
+    expect(detalhe.criteriosLegados).toEqual([
+      'Faixa de serviço mínima', 'Compatibilidade com fiação', 'Tolerância a sol pleno',
+    ]);
+  });
+
+  it('fiação protegida: N com porte grande não elimina se um dos lados for de baixa confiança', () => {
+    const especie = tree({ id: 40, compat_fiacao: 'N', porte_altura_classe: 'Grande' });
+    const detalhe = detalharEliminatorias(especie, { q2_5: 'sim_protegida' }, {
+      baixaConfianca: new Set(['40:compat_fiacao']),
+    });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.criteriosBaixaConfianca).toEqual(['Compatibilidade com fiação']);
+    expect(detalharEliminatorias(especie, { q2_5: 'sim_protegida' }).status).toBe('eliminada');
+  });
+
+  it('sem classes, o resultado é o de antes (evaluateEliminatory não muda)', () => {
+    const angico = tree({ id: 199, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    expect(evaluateEliminatory(angico, calcadaEstreitaComFiacao).status).toBe('eliminada');
+  });
+
+  it('classifica as linhas: só baixa e muito baixa contam como baixa confiança', () => {
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'baixa' })).toEqual({
+      estimado: true, baixaConfianca: true, legado: false,
+    });
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'muito_baixa_proxy' }).baixaConfianca).toBe(true);
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'moderada_baixa' }).baixaConfianca).toBe(false);
+    expect(classificarLinhaProveniencia({ estado: 'publicado', confianca: 'baixa' }).baixaConfianca).toBe(false);
+    expect(classificarLinhaProveniencia({ estado: 'legado_sem_validacao_especifica', confianca: 'nao_atribuida' })).toEqual({
+      estimado: false, baixaConfianca: false, legado: true,
+    });
+    const classes = montarClassesProveniencia([
+      { tree_id: 1, campo: 'compat_fiacao', estado: 'estimativa_ou_cenario', confianca: 'baixa' },
+      { tree_id: 2, campo: 'compat_fiacao', estado: 'legado_sem_validacao_especifica', confianca: null },
+    ]);
+    expect([...classes.baixaConfianca]).toEqual(['1:compat_fiacao']);
+    expect([...classes.estimados]).toEqual(['1:compat_fiacao']);
+    expect([...classes.legados]).toEqual(['2:compat_fiacao']);
   });
 });

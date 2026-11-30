@@ -91,17 +91,52 @@ export interface EliminatoryResult {
 
 /** Resultado completo das eliminatórias, para a resposta da Edge Function e para auditoria. */
 export interface EliminatoryDetail extends EliminatoryResult {
-  /** Critérios violados por valor conhecido (vazio quando a espécie não é eliminada). */
+  /** Critérios violados com base suficiente: eliminam a espécie. */
   violados: string[];
+  /** Critérios violados só por estimativa de baixa confiança: não eliminam (decisão do orientador, 30/11). */
+  violadosBaixaConfianca: string[];
   /**
-   * Critérios do local decididos com valor estimado (estado R107 de estimativa). A classificação
-   * não muda; a interface avisa para confirmar no local, como pede o R107 ("uso apenas com aviso").
+   * Critérios do local decididos (atendidos ou violados) só por estimativa de baixa confiança.
+   * Não decidem sozinhos nem aprovação nem eliminação: a espécie vai para "Requer avaliação técnica".
+   */
+  criteriosBaixaConfianca: string[];
+  /**
+   * Critérios decididos com estimativa de confiança moderada ou maior. A classificação não muda;
+   * a interface avisa para confirmar no local, como pede o R107 ("uso apenas com aviso").
    */
   criteriosEstimados: string[];
+  /** Critérios decididos com valor legado sem validação específica: a interface mostra a ressalva. */
+  criteriosLegados: string[];
 }
 
 /** Aviso exibido com `criteriosEstimados`. */
 export const TEXTO_CRITERIO_ESTIMADO = 'estimativa preventiva — confirmar no local';
+
+/** Texto do orientador (30/11) para a espécie que depende de estimativa de baixa confiança. */
+export const TEXTO_BAIXA_CONFIANCA =
+  'Compatibilidade não confirmada. As dimensões e restrições disponíveis são estimativas de baixa confiança. '
+  + 'Recomenda-se avaliação das condições locais antes do plantio.';
+
+/** Texto do orientador (30/11) para a aprovação que depende de dado legado. */
+export const TEXTO_LEGADO =
+  'Compatibilidade preliminar baseada em dados históricos. Confirmar as condições de plantio, '
+  + 'o espaço disponível e a rede elétrica no local.';
+
+/** Pendência de um critério decidido só por estimativa de baixa confiança. */
+export const TEXTO_PENDENCIA_BAIXA_CONFIANCA = 'compatibilidade não confirmada (estimativa de baixa confiança)';
+
+/**
+ * Classes da proveniência R107 usadas pelas eliminatórias, com chaves `"<tree_id>:<campo>"`.
+ * Uma chave de `baixaConfianca` também costuma estar em `estimados`; a baixa confiança prevalece.
+ */
+export interface ClassesProveniencia {
+  /** Valores estimados (estado R107 de estimativa, ou origem `estimated*` nas linhas antigas). */
+  estimados?: Set<string>;
+  /** Estimativas que o R107 classifica com confiança baixa ou muito baixa. */
+  baixaConfianca?: Set<string>;
+  /** Valores `legado_sem_validacao_especifica`. */
+  legados?: Set<string>;
+}
 
 // Nomes de critério das pendências ("<Critério>: não avaliado").
 const CRITERIO = {
@@ -158,33 +193,69 @@ export function evaluateEliminatory(tree: Tree, answers: Answers): EliminatoryRe
 }
 
 /**
- * Mesmas regras de `evaluateEliminatory`, com os critérios violados e os critérios decididos
- * por valor estimado. `estimados` traz chaves `"<tree_id>:<campo>"` (como em `calculateScore`);
- * sem ele, nenhum critério é marcado como estimado. A classificação não depende de `estimados`.
+ * Mesmas regras de `evaluateEliminatory`, com a proveniência dos valores que decidiram cada critério.
+ *
+ * - Violação apoiada só em estimativa de baixa confiança não elimina; o critério vai para
+ *   `criteriosBaixaConfianca` (decisão do orientador, 30/11).
+ * - Critério atendido só por estimativa de baixa confiança também não aprova sozinho.
+ * - Status: alguma violação com base suficiente → `eliminada`; senão, critério de baixa confiança
+ *   ou campo exigido NULL → `requer_avaliacao`; senão → `aprovada`.
+ *
+ * Sem `classes` (ou com conjuntos vazios) o resultado é o mesmo de antes: nenhuma marcação.
  */
 export function detalharEliminatorias(
   tree: Tree,
   answers: Answers,
-  estimados: Set<string> = new Set(),
+  classes: ClassesProveniencia = {},
 ): EliminatoryDetail {
-  const violados: string[] = [];
-  const naoAvaliados = new Set<string>(); // Set preserva a ordem de inserção
-  const decididosPorEstimativa = new Set<string>();
+  const estimados = classes.estimados ?? new Set<string>();
+  const baixa = classes.baixaConfianca ?? new Set<string>();
+  const legados = classes.legados ?? new Set<string>();
 
-  // Critério decidido com um valor conhecido: anota se o valor é estimado.
-  function consultou(criterio: string, campo: CampoArvore): void {
-    if (estimados.has(`${tree.id}:${campo}`)) decididosPorEstimativa.add(criterio);
+  const violados: string[] = [];
+  const violadosBaixaConfianca: string[] = [];
+  const naoAvaliados = new Set<string>(); // Set preserva a ordem de inserção
+  const decididosBaixaConfianca = new Set<string>();
+  const decididosPorEstimativa = new Set<string>();
+  const decididosPorLegado = new Set<string>();
+
+  const chave = (campo: CampoArvore) => `${tree.id}:${campo}`;
+  const ehBaixa = (campo: CampoArvore) => baixa.has(chave(campo));
+
+  /**
+   * Anota a proveniência de um critério decidido pelos `campos` dados (todos com valor). Só é de
+   * baixa confiança quando todos os campos que decidiram são; os demais classificam o critério.
+   */
+  function decidiuPor(criterio: string, campos: CampoArvore[]): void {
+    if (campos.length > 0 && campos.every(ehBaixa)) {
+      decididosBaixaConfianca.add(criterio);
+      return;
+    }
+    for (const campo of campos.filter((c) => !ehBaixa(c))) {
+      if (estimados.has(chave(campo))) decididosPorEstimativa.add(criterio);
+      if (legados.has(chave(campo))) decididosPorLegado.add(criterio);
+    }
   }
 
-  // Campo exigido por uma regra acionada: NULL fica pendente; valor conhecido que viola elimina.
+  // Violação: baixa confiança se algum campo que a sustenta for estimativa de baixa confiança.
+  function violou(criterio: string, campos: CampoArvore[]): void {
+    if (campos.some(ehBaixa)) {
+      violadosBaixaConfianca.push(criterio);
+      decididosBaixaConfianca.add(criterio);
+    } else {
+      violados.push(criterio);
+    }
+  }
+
+  // Campo exigido por uma regra acionada: NULL fica pendente; valor conhecido decide o critério.
   function exigir<K extends CampoArvore>(criterio: string, campo: K, viola: (v: NonNullable<Tree[K]>) => boolean): void {
     const valor = tree[campo];
     if (valor == null) {
       naoAvaliados.add(criterio);
       return;
     }
-    consultou(criterio, campo);
-    if (viola(valor as NonNullable<Tree[K]>)) violados.push(criterio);
+    if (viola(valor as NonNullable<Tree[K]>)) violou(criterio, [campo]);
+    else decidiuPor(criterio, [campo]);
   }
 
   // ── Grupo 2: Espaço físico ──
@@ -210,11 +281,16 @@ export function detalharEliminatorias(
       // seja o outro; sem lado falso, cada lado desconhecido vira pendência.
       const compatN = tree.compat_fiacao == null ? null : tree.compat_fiacao === 'N';
       const porteGrande = tree.porte_altura_classe == null ? null : tree.porte_altura_classe === 'Grande';
-      if (compatN !== null) consultou(CRITERIO.fiacao, 'compat_fiacao');
-      if (porteGrande !== null) consultou(CRITERIO.porte, 'porte_altura_classe');
       if (compatN === true && porteGrande === true) {
-        violados.push(CRITERIO.fiacao);
-      } else if (compatN !== false && porteGrande !== false) {
+        // A eliminação exige os dois lados: se um deles é estimativa de baixa confiança, não elimina.
+        violou(CRITERIO.fiacao, ['compat_fiacao', 'porte_altura_classe']);
+      } else if (compatN === false || porteGrande === false) {
+        // Atendido pelo(s) lado(s) conhecido(s) e falso(s).
+        const lados: CampoArvore[] = [];
+        if (compatN === false) lados.push('compat_fiacao');
+        if (porteGrande === false) lados.push('porte_altura_classe');
+        decidiuPor(CRITERIO.fiacao, lados);
+      } else {
         if (compatN === null) naoAvaliados.add(CRITERIO.fiacao);
         if (porteGrande === null) naoAvaliados.add(CRITERIO.porte);
       }
@@ -268,12 +344,26 @@ export function detalharEliminatorias(
     exigir(CRITERIO.fauna, 'atracao_fauna_1a5', (v) => v >= 4);
   }
 
-  const pendencias = [...naoAvaliados].map((criterio) => `${criterio}: ${TEXTO_PENDENCIA[criterio] ?? 'não avaliado'}`);
-  const criteriosEstimados = [...decididosPorEstimativa];
+  const criteriosBaixaConfianca = [...decididosBaixaConfianca];
+  // Um critério de baixa confiança não conta também como estimado nem como legado.
+  const criteriosEstimados = [...decididosPorEstimativa].filter((c) => !decididosBaixaConfianca.has(c));
+  const criteriosLegados = [...decididosPorLegado].filter((c) => !decididosBaixaConfianca.has(c));
+  const pendencias = [
+    ...[...naoAvaliados].map((criterio) => `${criterio}: ${TEXTO_PENDENCIA[criterio] ?? 'não avaliado'}`),
+    ...criteriosBaixaConfianca.map((criterio) => `${criterio}: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`),
+  ];
   const status: EliminatoryStatus = violados.length > 0
     ? 'eliminada'
     : pendencias.length > 0 ? 'requer_avaliacao' : 'aprovada';
-  return { status, pendencias, violados, criteriosEstimados };
+  return {
+    status,
+    pendencias,
+    violados,
+    violadosBaixaConfianca,
+    criteriosBaixaConfianca,
+    criteriosEstimados,
+    criteriosLegados,
+  };
 }
 
 // ── Folhagem ──
@@ -342,6 +432,57 @@ export const FILTRO_PROVENIENCIA_ESTIMADA =
 export function ehValorEstimado(linha: { estado?: string | null; origem?: string | null }): boolean {
   if (linha.estado) return (ESTADOS_ESTIMADOS as readonly string[]).includes(linha.estado);
   return (linha.origem ?? '').startsWith('estimated');
+}
+
+/** Estado R107 do valor legado, sem validação específica. */
+export const ESTADO_LEGADO = 'legado_sem_validacao_especifica';
+
+/**
+ * Confiança que o R107 classifica como baixa: "baixa" e "muito_baixa" (com qualquer sufixo).
+ * "moderada_baixa" fica de fora: é moderada, não baixa.
+ */
+export const CONFIANCA_BAIXA = /^(baixa|muito_baixa)/;
+
+/**
+ * Filtro PostgREST (`.or(...)`) das linhas de `tree_value_provenance` que o recomendador
+ * classifica: estimativas, legados e, nas linhas sem `estado`, a origem `estimated*`.
+ */
+export const FILTRO_PROVENIENCIA_CLASSES =
+  `estado.in.(${[...ESTADOS_ESTIMADOS, ESTADO_LEGADO].join(',')}),and(estado.is.null,origem.like.estimated*)`;
+
+export interface LinhaProveniencia {
+  estado?: string | null;
+  confianca?: string | null;
+  origem?: string | null;
+}
+
+/** Classes de uma linha de proveniência: estimada, estimada de baixa confiança, legada. */
+export function classificarLinhaProveniencia(linha: LinhaProveniencia): {
+  estimado: boolean;
+  baixaConfianca: boolean;
+  legado: boolean;
+} {
+  const estimado = ehValorEstimado(linha);
+  return {
+    estimado,
+    baixaConfianca: estimado && CONFIANCA_BAIXA.test((linha.confianca ?? '').trim().toLowerCase()),
+    legado: linha.estado === ESTADO_LEGADO,
+  };
+}
+
+/** Monta as classes do recomendador a partir das linhas lidas (`tree_id`, `campo` e classes). */
+export function montarClassesProveniencia(
+  linhas: Iterable<LinhaProveniencia & { tree_id: number | string; campo: string }>,
+): Required<ClassesProveniencia> {
+  const classes = { estimados: new Set<string>(), baixaConfianca: new Set<string>(), legados: new Set<string>() };
+  for (const linha of linhas) {
+    const chave = `${linha.tree_id}:${linha.campo}`;
+    const c = classificarLinhaProveniencia(linha);
+    if (c.estimado) classes.estimados.add(chave);
+    if (c.baixaConfianca) classes.baixaConfianca.add(chave);
+    if (c.legado) classes.legados.add(chave);
+  }
+  return classes;
 }
 
 /**

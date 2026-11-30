@@ -17,7 +17,7 @@ import {
   calculateScore,
   classificarFolhagem,
   detalharEliminatorias,
-  ehValorEstimado,
+  montarClassesProveniencia,
 } from '../../supabase/functions/recommend-trees/rules.ts';
 
 const [arvAntes, provAntes, arvDepois, provDepois, arqCenarios, pastaSaida] = process.argv.slice(2);
@@ -79,6 +79,8 @@ function lerProveniencia(arquivo) {
   const mapa = new Map();
   for (const p of lerCsv(arquivo)) {
     mapa.set(`${p.tree_id}:${p.campo}`, {
+      tree_id: p.tree_id,
+      campo: p.campo,
       estado: semNulo(p.estado),
       origem: semNulo(p.origem),
       confianca: semNulo(p.confianca),
@@ -88,7 +90,7 @@ function lerProveniencia(arquivo) {
   return mapa;
 }
 
-const estimadosDe = (prov) => new Set([...prov].filter(([, p]) => ehValorEstimado(p)).map(([k]) => k));
+const classesDe = (prov) => montarClassesProveniencia(prov.values());
 
 // Campo da espécie lido por cada critério eliminatório (nomes iguais aos de rules.ts).
 const CAMPOS_DO_CRITERIO = {
@@ -129,8 +131,10 @@ const antes = new Map(lerCsv(arvAntes).map(arvore).filter((a) => a.ativa).map((a
 const depoisLista = lerCsv(arvDepois).map(arvore).filter((a) => a.ativa);
 const pAntes = lerProveniencia(provAntes);
 const pDepois = lerProveniencia(provDepois);
-const estAntes = estimadosDe(pAntes);
-const estDepois = estimadosDe(pDepois);
+const clsAntes = classesDe(pAntes);
+const clsDepois = classesDe(pDepois);
+const estAntes = clsAntes.estimados;
+const estDepois = clsDepois.estimados;
 const cenarios = JSON.parse(fs.readFileSync(arqCenarios, 'utf-8'));
 
 const md = [
@@ -153,8 +157,8 @@ for (const [chave, { titulo, answers }] of Object.entries(cenarios)) {
   const contagem = { antes: {}, depois: {} };
   for (const d of depoisLista) {
     const a = antes.get(d.id);
-    const sa = a ? detalharEliminatorias(a, answers, estAntes).status : 'ausente';
-    const det = detalharEliminatorias(d, answers, estDepois);
+    const sa = a ? detalharEliminatorias(a, answers, clsAntes).status : 'ausente';
+    const det = detalharEliminatorias(d, answers, clsDepois);
     contagem.antes[sa] = (contagem.antes[sa] ?? 0) + 1;
     contagem.depois[det.status] = (contagem.depois[det.status] ?? 0) + 1;
     if (sa !== det.status) mudancas.push({ a, d, sa, det });

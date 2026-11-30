@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { RecommendedTree, PendingTree, CriteriaSummary, ScoreCriterion } from '../../types/recommendation';
 import type { Arvore } from '../../types/tree';
 import { formatMedida } from '../../lib/format';
+import { TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO } from '../../lib/avisosRecomendacao';
 import { CLASSES_NIVEL, nivelDaPontuacao, nivelDoPercentual } from '../../lib/escala';
 import { TreeDetailModal } from '../trees/TreeDetailModal';
 import { TreePhoto } from '../trees/TreePhoto';
@@ -50,9 +51,30 @@ function UnassessedCriteriaNote({ labels }: { labels: string[] }) {
   );
 }
 
+/** Ressalva visível no card quando a compatibilidade depende de dado legado sem validação específica. */
+function LegacyDataNote({ criterios, className = '' }: { criterios?: string[]; className?: string }) {
+  if (!criterios || criterios.length === 0) return null;
+  return (
+    <div data-testid="criterios-legados" className={`rounded-md bg-muted px-2 py-1.5 text-[11px] leading-snug text-foreground ${className}`}>
+      <p>{TEXTO_LEGADO}</p>
+      <p className="mt-0.5 text-muted-foreground">{`Critérios com dado histórico: ${criterios.join(', ')}`}</p>
+    </div>
+  );
+}
+
+/** Explicação no card pendente quando algum critério foi decidido só por estimativa de baixa confiança. */
+function LowConfidenceNote({ criterios, className = '' }: { criterios?: string[]; className?: string }) {
+  if (!criterios || criterios.length === 0) return null;
+  return (
+    <p data-testid="criterios-baixa-confianca" className={`text-[11px] leading-snug text-foreground ${className}`}>
+      {TEXTO_BAIXA_CONFIANCA}
+    </p>
+  );
+}
+
 /**
- * Critérios do local que a espécie passou com valor estimado (R107: "uso apenas com aviso").
- * Não muda a classificação; só pede a confirmação no local.
+ * Critérios do local que a espécie passou com estimativa de confiança moderada ou maior
+ * (R107: "uso apenas com aviso"). Não muda a classificação; só pede a confirmação no local.
  */
 function EstimatedCriteriaNote({ criterios, className = '' }: { criterios?: string[]; className?: string }) {
   if (!criterios || criterios.length === 0) return null;
@@ -376,6 +398,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
                     <UnassessedCriteriaNote labels={unassessedCriteria(tree)} />
                   </div>
                 )}
+                <LegacyDataNote criterios={tree.criterios_legados} className="mt-2" />
                 <EstimatedCriteriaNote criterios={tree.criterios_estimados} className="mt-2" />
               </div>
             </button>
@@ -383,7 +406,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
         </section>
       ) : (
         <p className="mb-8 max-w-2xl text-sm text-muted-foreground">
-          Nenhuma espécie foi aprovada em todos os critérios do local. As espécies abaixo não violam nenhum critério conhecido, mas faltam dados para avaliar parte deles.
+          Nenhuma espécie foi aprovada em todos os critérios do local. As espécies abaixo não violam nenhum critério com base suficiente, mas faltam dados ou a compatibilidade depende de estimativas de baixa confiança.
         </p>
       )}
 
@@ -392,7 +415,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
         <section aria-label="Requer avaliação técnica" className="mb-10">
           <h2 className="text-xl font-bold text-foreground font-display mb-1">Requer avaliação técnica</h2>
           <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-            Estas espécies não violam nenhum critério conhecido, mas faltam dados para avaliar os critérios listados em cada uma. Peça uma avaliação técnica antes de escolhê-las.
+            Estas espécies não violam nenhum critério com base suficiente, mas faltam dados ou a compatibilidade depende de estimativas de baixa confiança nos critérios listados em cada uma. Peça uma avaliação técnica antes de escolhê-las.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {pendingTrees.map((tree) => (
@@ -412,6 +435,8 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
                     <li key={pendencia}>{pendencia}</li>
                   ))}
                 </ul>
+                <LowConfidenceNote criterios={tree.criterios_baixa_confianca} className="mt-2" />
+                <LegacyDataNote criterios={tree.criterios_legados} className="mt-2" />
                 <EstimatedCriteriaNote criterios={tree.criterios_estimados} className="mt-2" />
               </button>
             ))}

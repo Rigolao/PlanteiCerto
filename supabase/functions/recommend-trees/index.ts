@@ -3,14 +3,25 @@ import {
   buildCriteriaSummary,
   calculateScore,
   detalharEliminatorias,
-  FILTRO_PROVENIENCIA_ESTIMADA,
+  FILTRO_PROVENIENCIA_CLASSES,
+  montarClassesProveniencia,
   type Answers,
+  type ClassesProveniencia,
+  type LinhaProveniencia,
   type ScoreCriterion,
   type Tree,
 } from './rules.ts';
 
-// `criterios_estimados`: critérios do local decididos com valor estimado (aviso "confirmar no local").
-type ScoredTree = Tree & { score: number; scoreBreakdown: ScoreCriterion[]; criterios_estimados: string[] };
+// Critérios do local por proveniência do valor que os decidiu: estimativa de confiança moderada
+// ou maior (aviso "confirmar no local"), estimativa de baixa confiança (vai para avaliação
+// técnica) e dado legado (ressalva de compatibilidade preliminar).
+type ScoredTree = Tree & {
+  score: number;
+  scoreBreakdown: ScoreCriterion[];
+  criterios_estimados: string[];
+  criterios_baixa_confianca: string[];
+  criterios_legados: string[];
+};
 type PendingTree = ScoredTree & { pendencias: string[] };
 
 const allowedOrigins = Deno.env.get('ALLOWED_ORIGINS')?.split(',').map((o) => o.trim()) ?? [
@@ -31,37 +42,38 @@ function corsHeaders(origin: string | null): Record<string, string> {
 const PROVENANCE_PAGE_SIZE = 1000;
 
 /**
- * Chaves "<tree_id>:<campo>" dos valores marcados como estimados (estado R107 de estimativa,
- * ou origem `estimated*` nas linhas anteriores ao R107).
- * É só metadado de apresentação da pontuação: se a consulta falhar, devolve conjunto vazio e
- * a recomendação segue sem o selo de estimativa em vez de cair.
+ * Classes da proveniência R107 com chaves "<tree_id>:<campo>": estimados (selo da pontuação e
+ * aviso), estimativas de baixa confiança (não decidem sozinhas aprovação nem eliminação) e
+ * legados (ressalva no card).
+ * Se a consulta falhar, devolve classes vazias e a recomendação segue com a regra de antes
+ * (sem selos nem avisos) em vez de cair; o erro fica no log.
  */
-async function loadEstimatedValues(
+async function loadClassesProveniencia(
   supabase: ReturnType<typeof createClient>,
-): Promise<Set<string>> {
-  const estimados = new Set<string>();
+): Promise<ClassesProveniencia> {
+  const linhas: (LinhaProveniencia & { tree_id: number; campo: string })[] = [];
   try {
     for (let from = 0; ; from += PROVENANCE_PAGE_SIZE) {
       const { data, error } = await supabase
         .from('tree_value_provenance')
-        .select('tree_id,campo')
-        .or(FILTRO_PROVENIENCIA_ESTIMADA)
+        .select('tree_id,campo,estado,confianca,origem')
+        .or(FILTRO_PROVENIENCIA_CLASSES)
         .order('tree_id')
         .order('campo')
         .range(from, from + PROVENANCE_PAGE_SIZE - 1);
 
       if (error) throw new Error(error.message);
 
-      for (const row of data ?? []) estimados.add(`${row.tree_id}:${row.campo}`);
+      linhas.push(...((data ?? []) as typeof linhas));
       if ((data?.length ?? 0) < PROVENANCE_PAGE_SIZE) break;
     }
-    return estimados;
+    return montarClassesProveniencia(linhas);
   } catch (err) {
     console.error(JSON.stringify({
       event: 'recommendation_provenance_unavailable',
       details: err instanceof Error ? err.message : String(err),
     }));
-    return new Set<string>();
+    return {};
   }
 }
 
@@ -129,24 +141,34 @@ Deno.serve(async (req: Request) => {
     const trees = (allTrees ?? []) as Tree[];
     const totalCount = trees.length;
 
-    const estimados = await loadEstimatedValues(supabase);
+    const classes = await loadClassesProveniencia(supabase);
+    const estimados = classes.estimados ?? new Set<string>();
 
     // Phase 1: Eliminatory — três resultados por espécie. `eliminada` sai da resposta (só entra na
-    // contagem); `requer_avaliacao` (critério exigido sem dado) vai para a lista própria, com as pendências.
+    // contagem); `requer_avaliacao` (critério exigido sem dado, ou decidido só por estimativa de
+    // baixa confiança) vai para a lista própria, com as pendências.
     // Phase 2: Scoring with breakdown, nas duas listas que ficam.
     const approved: ScoredTree[] = [];
     const pendingReview: PendingTree[] = [];
     let eliminatedCount = 0;
 
     for (const tree of trees) {
-      const { status, pendencias, criteriosEstimados } = detalharEliminatorias(tree, answers, estimados);
+      const detalhe = detalharEliminatorias(tree, answers, classes);
+      const { status, pendencias } = detalhe;
       if (status === 'eliminada') {
         eliminatedCount++;
         continue;
       }
 
       const { score, breakdown } = calculateScore(tree, answers, estimados);
-      const scored: ScoredTree = { ...tree, score, scoreBreakdown: breakdown, criterios_estimados: criteriosEstimados };
+      const scored: ScoredTree = {
+        ...tree,
+        score,
+        scoreBreakdown: breakdown,
+        criterios_estimados: detalhe.criteriosEstimados,
+        criterios_baixa_confianca: detalhe.criteriosBaixaConfianca,
+        criterios_legados: detalhe.criteriosLegados,
+      };
       if (status === 'aprovada') approved.push(scored);
       else pendingReview.push({ ...scored, pendencias });
     }
@@ -161,6 +183,8 @@ Deno.serve(async (req: Request) => {
       pending_count: pendingReview.length,
       trees_returned: approved.length,
       estimated_values: estimados.size,
+      low_confidence_values: classes.baixaConfianca?.size ?? 0,
+      legacy_values: classes.legados?.size ?? 0,
     }));
 
     return new Response(

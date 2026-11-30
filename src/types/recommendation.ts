@@ -22,6 +22,13 @@ export interface RecommendedTree extends Arvore {
    * mas o valor deve ser confirmado no local. Ausente em respostas de versões anteriores da função.
    */
   criterios_estimados?: string[];
+  /**
+   * Critérios decididos só por estimativa de baixa confiança: a espécie fica em "Requer avaliação
+   * técnica" (decisão do orientador, 30/11). Ausente em versões anteriores da função.
+   */
+  criterios_baixa_confianca?: string[];
+  /** Critérios atendidos com dado legado sem validação específica: ressalva no card. */
+  criterios_legados?: string[];
 }
 
 /** Espécie que passou nos critérios conhecidos, mas tem critério exigido sem dado. */

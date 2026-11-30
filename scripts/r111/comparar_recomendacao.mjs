@@ -10,8 +10,8 @@
 import fs from 'node:fs';
 import {
   calculateScore,
-  ehValorEstimado,
-  evaluateEliminatory,
+  detalharEliminatorias,
+  montarClassesProveniencia,
 } from '../../supabase/functions/recommend-trees/rules.ts';
 
 const [arvAntes, provAntes, arvDepois, provDepois, arqCenarios, saida] = process.argv.slice(2);
@@ -67,23 +67,26 @@ function arvore(linha) {
   return a;
 }
 
-function estimados(provCsv) {
-  const set = new Set();
-  for (const p of lerCsv(provCsv)) {
-    const estado = p.estado && p.estado !== 'null' ? p.estado : null;
-    if (ehValorEstimado({ estado, origem: p.origem })) set.add(`${p.tree_id}:${p.campo}`);
-  }
-  return set;
+function classes(provCsv) {
+  const semNulo = (v) => (v && v !== 'null' ? v : null);
+  return montarClassesProveniencia(lerCsv(provCsv).map((p) => ({
+    tree_id: p.tree_id,
+    campo: p.campo,
+    estado: semNulo(p.estado),
+    confianca: semNulo(p.confianca),
+    origem: semNulo(p.origem),
+  })));
 }
 
 function rodar(arvCsv, provCsv, answers) {
   const arvores = lerCsv(arvCsv).map(arvore).filter((a) => a.ativa);
-  const est = estimados(provCsv);
+  const cls = classes(provCsv);
+  const est = cls.estimados;
   const aprovadas = [];
   const pendentes = [];
   let eliminadas = 0;
   for (const a of arvores) {
-    const { status } = evaluateEliminatory(a, answers);
+    const { status } = detalharEliminatorias(a, answers, cls);
     if (status === 'eliminada') { eliminadas++; continue; }
     const { score } = calculateScore(a, answers, est);
     (status === 'aprovada' ? aprovadas : pendentes).push({ id: a.id, nome: a.nome_popular, score });
