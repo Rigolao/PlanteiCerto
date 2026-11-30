@@ -37,6 +37,19 @@ Sem mudança nos dados nem nas regras de classificação; a carga acima continua
   consulta às tabelas novas falha e a ficha não quebra). A Edge Function nova usa a coluna `estado`:
   publicar **depois** da migration (passo 4 antes do 6).
 
+## Ajustes finais de 30/11 (decisão do orientador)
+
+- Recomendador: estimativa de baixa confiança (`confianca` começando por `baixa` ou `muito_baixa`)
+  não decide sozinha nem eliminação nem aprovação: a espécie vai para "Requer avaliação técnica",
+  com o texto do orientador. Aprovação apoiada em dado `legado_sem_validacao_especifica` ganha a
+  ressalva de compatibilidade preliminar no card. A resposta traz `criterios_baixa_confianca` e
+  `criterios_legados`.
+- Histórico: migration `20261130000100_historico_alteracoes_trees.sql` (tabela
+  `tree_value_change_log`, coluna `valor_base`, gatilho que recalcula `valor_alterado_em`).
+  Teste: `scripts/r111/testar_historico_local.sh`.
+- Contagens esperadas dos 4 cenários (aprovadas/avaliação/eliminadas): calçada estreita com fiação
+  39/25/88; calçada ampla sem fiação 122/28/2; praça 148/2/2; encharcamento 34/4/114.
+
 ## Números esperados
 
 | Item | Valor |
@@ -85,6 +98,10 @@ selos R107, "sem cenários"), e o banco novo funciona com o front novo.
    `01-preflight` → `02-nucleo-e-proveniencia` → `03-camadas-cientificas` →
    `04-imagens` (`-v storage_base=https://api.planteicerto.com.br/storage/v1/object/public/tree-images`) →
    `05-posflight` (precisa dar `R111: OK`).
+   Depois do 05, a migration do histórico `20261130000100_historico_alteracoes_trees.sql`
+   (`psql -v ON_ERROR_STOP=1 -1 -f`). Aplicada depois da carga, a carga em lote não entra no
+   histórico como edição; ela continua rastreável pela proveniência arquivada, pelo export do
+   passo 2 e pelos SQLs gerados. Conferir que `count(valor_base) = count(*)` em `tree_value_provenance`.
 9. **Endereços definitivos das imagens** (no Mac, só leitura):
    ```
    python3 -I scripts/r111/enviar_imagens.py --so-conferir \
@@ -99,8 +116,9 @@ selos R107, "sem cenários"), e o banco novo funciona com o front novo.
     Benefícios (10/20/30), a aba Crescimento (carbono) e as IDs 71, 106, 127, 159 (vínculo pendente).
 11. **Painel administrativo** com o administrador real: editar um campo neutro de uma ficha (ex.:
     época de floração), salvar, reabrir e conferir na ficha pública; devolver o valor original e
-    conferir no banco que a linha voltou igual. O gatilho marca `valor_alterado_em` nas duas
-    gravações e não desmarca sozinho: com o valor de volta ao registrado, zerar a marca desse campo.
+    conferir no banco que a linha voltou igual. Não zerar nada à mão: o gatilho desmarca sozinho
+    quando o valor volta ao registrado, e `tree_value_change_log` guarda as duas operações.
+12. **Recomendador**: repetir os 4 cenários e conferir as contagens da seção de 30/11.
 
 ## Reversão
 
