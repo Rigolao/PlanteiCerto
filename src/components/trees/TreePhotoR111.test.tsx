@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TreePhoto } from './TreePhoto';
 import { CreditoImagem } from './CreditoImagem';
 import type { ImagemArvore } from '../../types/tree';
+
+const mocks = vi.hoisted(() => ({ useCreditoReserva: vi.fn() }));
+vi.mock('../../hooks/useCreditoReserva', () => ({ useCreditoReserva: mocks.useCreditoReserva }));
 
 const BASE = 'https://api.exemplo/storage/v1/object/public/tree-images/r111';
 
@@ -134,5 +137,59 @@ describe('CreditoImagem', () => {
   it('renders nothing without current R111 metadata', () => {
     const { container } = render(<CreditoImagem foto="https://outra/foto.jpg" imagem={imagem()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('imagem de reserva: crédito da obra exibida (Bugbot, PR #3)', () => {
+  const comReserva = () => imagem({
+    tipo_visual: 'imagem_botanica_apoio',
+    rotulo: 'Imagem botânica de apoio — ramos e folhas',
+    autor: 'Autor da principal',
+    credito: 'Foto: Autor da principal — CC BY-SA 4.0',
+    url_web: `${BASE}/web/commons/Esenbeckia_leiocarpa.jpg`,
+    url_reserva: `${BASE}/web/secundarias/142.jpg`,
+  });
+
+  it('tells the sheet when it falls back to the reserve image', () => {
+    const img = comReserva();
+    const aviso = vi.fn();
+    render(<TreePhoto foto={img.url_web} imagem={img} alt="Guarantã" onUsandoReserva={aviso} />);
+
+    expect(aviso).toHaveBeenLastCalledWith(false);
+    fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
+    expect(aviso).toHaveBeenLastCalledWith(true);
+  });
+
+  it('credits the reserve image, not the primary one, while the reserve is shown', () => {
+    mocks.useCreditoReserva.mockReturnValue({
+      carregando: false,
+      credito: {
+        autor: 'João Medeiros',
+        credito: 'Foto: João Medeiros — CC BY 2.0',
+        licenca: 'CC BY 2.0',
+        licenca_url: 'https://creativecommons.org/licenses/by/2.0',
+        fonte_url: 'https://commons.wikimedia.org/wiki/File:Esenbeckia.jpg',
+        url_original: `${BASE}/original/secundarias/142.jpg`,
+        url_web: `${BASE}/web/secundarias/142.jpg`,
+      },
+    });
+    const img = comReserva();
+    render(<CreditoImagem foto={img.url_web} imagem={img} usandoReserva />);
+
+    const credito = screen.getByTestId('credito-imagem');
+    expect(mocks.useCreditoReserva).toHaveBeenCalledWith(img.url_reserva);
+    expect(credito).toHaveTextContent('Imagem de reserva');
+    expect(credito).toHaveTextContent('Foto: João Medeiros');
+    expect(credito).not.toHaveTextContent('Autor da principal');
+    expect(screen.getByRole('link', { name: 'CC BY 2.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/2.0');
+  });
+
+  it('links the reserve file when its credit cannot be found, never the primary credit', () => {
+    mocks.useCreditoReserva.mockReturnValue({ carregando: false, credito: null });
+    const img = comReserva();
+    render(<CreditoImagem foto={img.url_web} imagem={img} usandoReserva />);
+
+    expect(screen.getByTestId('credito-imagem')).not.toHaveTextContent('Autor da principal');
+    expect(screen.getByRole('link', { name: 'arquivo' })).toHaveAttribute('href', img.url_reserva);
   });
 });
