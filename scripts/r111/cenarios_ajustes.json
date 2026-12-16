@@ -1,0 +1,13 @@
+{
+  "praca_baixa_manutencao": {
+    "titulo": "Praça com objetivo de baixa manutenção (folhagem qualificada)",
+    "answers": {
+      "q1_1": "praca_parque",
+      "q1_2": "baixa_manutencao",
+      "q3_1": "sol_pleno",
+      "q3_2": "umido",
+      "q3_3": "bom",
+      "q3_4": "sim"
+    }
+  }
+}

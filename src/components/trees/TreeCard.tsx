@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Ruler, Globe, Leaf, AlertTriangle, CheckCircle, CircleHelp, Home, TrendingUp } from 'lucide-react';
 import type { Arvore } from '../../types/tree';
-import { ROTULO_SEM_DADO } from '../../lib/provenance';
+import { ROTULO_SEM_DADO, rotuloSemDado } from '../../lib/provenance';
 import { formatMedida, formatMedidaClasse } from '../../lib/format';
 import { TreePhoto } from './TreePhoto';
 
@@ -74,7 +74,9 @@ export const TreeCard = memo(function TreeCard({ arvore, onClick, isFavorite, on
       <div className="relative aspect-[4/3] overflow-hidden bg-gradient-to-br from-primary/10 to-primary/5 flex items-center justify-center">
         <TreePhoto
           foto={arvore.foto}
+          imagem={arvore.imagem}
           alt={arvore.nome_popular}
+          rotulo="curto"
           lazy
           className="w-full h-full transition-transform duration-500 hover:scale-105"
         />
@@ -174,7 +176,7 @@ export const TreeCard = memo(function TreeCard({ arvore, onClick, isFavorite, on
                 : arvore.presenca_espinhos ? <AlertTriangle size={12} /> : <CheckCircle size={12} />} Espinhos
             </span>
             <span className="bg-[#f0e8df] text-[#6b4226] rounded-full px-2 py-0.5 text-xs font-medium">
-              {arvore.presenca_espinhos == null ? ROTULO_SEM_DADO : arvore.presenca_espinhos ? 'Sim' : 'Não'}
+              {arvore.presenca_espinhos == null ? rotuloSemDado('presenca_espinhos') : arvore.presenca_espinhos ? 'Sim' : 'Não'}
             </span>
           </div>
         </div>

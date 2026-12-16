@@ -3,8 +3,11 @@ import type { CategoriaOrigem } from '../../../lib/resumoOrigem';
 
 const CATEGORIAS: { categoria: CategoriaOrigem; rotulo: string; estilo: string }[] = [
   { categoria: 'publicado', rotulo: 'Publicado', estilo: 'bg-primary/10 text-primary' },
+  { categoria: 'publicado_pendente', rotulo: 'Publicado, vínculo pendente', estilo: 'border border-dashed border-primary/50 bg-primary/5 text-primary' },
   { categoria: 'calculado', rotulo: 'Calculado', estilo: 'bg-primary/10 text-primary' },
   { categoria: 'estimado', rotulo: 'Estimado', estilo: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
+  { categoria: 'legado', rotulo: 'Legado não validado', estilo: 'border border-border bg-muted text-muted-foreground' },
+  { categoria: 'cadastro', rotulo: 'Cadastro', estilo: 'bg-muted text-muted-foreground' },
   { categoria: 'fase_anterior', rotulo: 'Fase anterior', estilo: 'bg-muted text-muted-foreground' },
   { categoria: 'consolidado', rotulo: 'Copiado de registro consolidado', estilo: 'bg-muted text-muted-foreground' },
   { categoria: 'sem_registro', rotulo: 'Origem não registrada', estilo: 'bg-muted text-muted-foreground' },

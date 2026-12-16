@@ -1,11 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ESTADOS_ESTIMADOS,
+  FILTRO_PROVENIENCIA_ESTIMADA,
   MAX_SCORE,
+  SUFIXO_FOLHAGEM_VARIAVEL,
+  TEXTO_PENDENCIA_BAIXA_CONFIANCA,
+  classificarLinhaProveniencia,
+  ehValorEstimado,
+  montarClassesProveniencia,
   calculateScore,
+  classificarFolhagem,
+  detalharEliminatorias,
   evaluateEliminatory,
   type Answers,
   type Tree,
 } from './rules.ts';
+
+describe('proveniência estimada (carga R107)', () => {
+  it('marca como estimado os estados de estimativa do R107', () => {
+    expect([...ESTADOS_ESTIMADOS]).toEqual([
+      'estimativa_ou_cenario',
+      'estimativa_contextual_com_evidencia_publicada_R107',
+    ]);
+  });
+
+  it('filtra pelo estado R107 e só usa a origem estimated* nas linhas sem estado', () => {
+    expect(FILTRO_PROVENIENCIA_ESTIMADA).toBe(
+      'estado.in.(estimativa_ou_cenario,estimativa_contextual_com_evidencia_publicada_R107),and(estado.is.null,origem.like.estimated*)',
+    );
+  });
+
+  it('com estado preenchido, a origem não transforma legado ou cálculo em estimativa', () => {
+    expect(ehValorEstimado({ estado: 'estimativa_ou_cenario', origem: 'estimated_model' })).toBe(true);
+    expect(ehValorEstimado({ estado: 'legado_sem_validacao_especifica', origem: 'estimated' })).toBe(false);
+    expect(ehValorEstimado({ estado: 'calculado_com_modelo_publicado', origem: 'estimated_model' })).toBe(false);
+    expect(ehValorEstimado({ estado: null, origem: 'estimated_rubric' })).toBe(true);
+    expect(ehValorEstimado({ estado: null, origem: 'published_table' })).toBe(false);
+  });
+
+  it('legado sem validação e publicado não entram como estimados', () => {
+    expect(ESTADOS_ESTIMADOS).not.toContain('legado_sem_validacao_especifica');
+    expect(ESTADOS_ESTIMADOS).not.toContain('publicado');
+  });
+});
 
 // Espécie com todos os campos preenchidos e válidos: passa em todas as regras usadas nos testes.
 function tree(overrides: Partial<Tree> = {}): Tree {
@@ -561,14 +598,14 @@ describe("evaluateEliminatory — q4_2='sim' (espinhos/irritantes)", () => {
   it('espinhos=null → pendência de espinhos', () => {
     expect(evaluateEliminatory(tree({ presenca_espinhos: null }), answers)).toEqual({
       status: 'requer_avaliacao',
-      pendencias: ['Presença de espinhos: não avaliado'],
+      pendencias: ['Presença de espinhos: sem informação confirmada'],
     });
   });
 
   it('irritantes=null → pendência própria', () => {
     expect(evaluateEliminatory(tree({ presenca_subst_irritantes: null }), answers)).toEqual({
       status: 'requer_avaliacao',
-      pendencias: ['Presença de substâncias irritantes: não avaliado'],
+      pendencias: ['Presença de substâncias irritantes: sem informação confirmada'],
     });
   });
 });
@@ -577,7 +614,7 @@ describe('evaluateEliminatory — demais critérios com NULL', () => {
   it("luz q3_1='sombra' com tolerancia_sombra=null → pendência", () => {
     expect(evaluateEliminatory(tree({ tolerancia_sombra: null }), { q3_1: 'sombra' })).toEqual({
       status: 'requer_avaliacao',
-      pendencias: ['Tolerância a sombra: não avaliado'],
+      pendencias: ['Tolerância a sombra: evidência insuficiente — confirmar adequação do local'],
     });
   });
 
@@ -591,7 +628,7 @@ describe('evaluateEliminatory — demais critérios com NULL', () => {
   it("seca exigida por q3_2='seco' e q3_4='nao' gera uma pendência só", () => {
     expect(
       evaluateEliminatory(tree({ tolerancia_seca_1a5: null }), { q3_2: 'seco', q3_4: 'nao' }),
-    ).toEqual({ status: 'requer_avaliacao', pendencias: ['Tolerância à seca: não avaliado'] });
+    ).toEqual({ status: 'requer_avaliacao', pendencias: ['Tolerância à seca: evidência insuficiente — confirmar adequação do local'] });
   });
 
   it('pendências seguem a ordem das regras', () => {
@@ -855,6 +892,39 @@ describe('calculateScore — objetivos múltiplos (q1_2)', () => {
     });
   });
 
+  it('baixa_manutencao: folhagem variável usa só a sujeira e diz isso no item', () => {
+    const { breakdown } = calculateScore(
+      tree({ id: 87, decidua_perenifolia: 'Variável: perenifólia a semidecídua', potencial_sujeira_1a5: 3 }),
+      { q1_2: 'baixa_manutencao' },
+      new Set(['87:decidua_perenifolia']),
+    );
+    // (6 − 3) / 5 × 20 = 12; a folhagem não decide a cota, então não marca o item como estimado.
+    expect(breakdown[0]).toEqual({
+      label: `Objetivo(s) de plantio ${SUFIXO_FOLHAGEM_VARIAVEL}`,
+      points: 12,
+      maxPoints: 20,
+      status: 'avaliado',
+    });
+  });
+
+  it('baixa_manutencao: semidecídua com observação segue como semidecídua', () => {
+    const { breakdown } = calculateScore(
+      tree({ decidua_perenifolia: 'Semidecídua (referência var. reitzii)', potencial_sujeira_1a5: 3 }),
+      { q1_2: 'baixa_manutencao' },
+      NENHUM_ESTIMADO,
+    );
+    expect(breakdown[0]).toMatchObject({ label: 'Objetivo(s) de plantio', points: 12 });
+  });
+
+  it('baixa_manutencao: folhagem variável com sujeira NULL → não avaliado, sem a nota de folhagem', () => {
+    const { breakdown } = calculateScore(
+      tree({ decidua_perenifolia: 'Variável: perenifólia a decídua (contexto regional)', potencial_sujeira_1a5: null }),
+      { q1_2: 'baixa_manutencao' },
+      NENHUM_ESTIMADO,
+    );
+    expect(breakdown[0]).toMatchObject({ label: 'Objetivo(s) de plantio (não avaliado)', points: 0, status: 'nao_avaliado' });
+  });
+
   it('baixa_manutencao: não perenifólia com sujeira NULL → cota 0, nao_avaliado', () => {
     const { breakdown } = calculateScore(
       tree({ decidua_perenifolia: 'Decídua', potencial_sujeira_1a5: null }),
@@ -1052,5 +1122,164 @@ describe('oráculo — eliminatórias de árvore completa idênticas à função
     const resultados = casos.map(([, t, answers]) => oraclePasses(t, answers));
     expect(resultados).toContain(true);
     expect(resultados).toContain(false);
+  });
+});
+
+describe('classificarFolhagem — textos qualificados do R107', () => {
+  it.each([
+    ['Perenifólia', 'perenifolia'],
+    ['Decídua', 'decidua'],
+    ['Semidecídua', 'semidecidua'],
+    ['Variável: perenifólia a semidecídua', 'variavel'],
+    ['Variável: perenifólia a decídua (contexto regional)', 'variavel'],
+    ['Variável: decídua a perenifólia/semicaducifólia', 'variavel'],
+    ['Semidecídua (grupo operacional); variação regional', 'semidecidua'],
+    ['Semidecídua (referência var. reitzii)', 'semidecidua'],
+  ] as const)('%s → %s', (texto, esperado) => {
+    expect(classificarFolhagem(texto)).toBe(esperado);
+  });
+
+  it('NULL ou texto sem classe reconhecível → null', () => {
+    expect(classificarFolhagem(null)).toBeNull();
+    expect(classificarFolhagem('Sem informação')).toBeNull();
+  });
+});
+
+describe('detalharEliminatorias — violações e critérios decididos por estimativa', () => {
+  const calcadaEstreitaComFiacao: Answers = {
+    q2_2: '1_2', q2_5: 'sim_convencional', q2_6: 'lt_4', q3_1: 'sol_pleno',
+  };
+
+  it('mesma classificação de evaluateEliminatory, com os critérios violados', () => {
+    const angico = tree({ id: 199, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    const detalhe = detalharEliminatorias(angico, calcadaEstreitaComFiacao);
+    expect(detalhe.status).toBe(evaluateEliminatory(angico, calcadaEstreitaComFiacao).status);
+    expect(detalhe).toMatchObject({
+      status: 'eliminada',
+      violados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'],
+    });
+  });
+
+  it('aprovada com valor estimado: a classificação não muda e o critério vem marcado', () => {
+    const especie = tree({ id: 12, compat_fiacao: 'C', faixa_serv_min_m_recomendada: 1 });
+    const estimados = new Set(['12:compat_fiacao', '12:faixa_serv_min_m_recomendada']);
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, { estimados });
+    expect(detalhe).toEqual({
+      status: 'aprovada',
+      pendencias: [],
+      violados: [],
+      violadosBaixaConfianca: [],
+      criteriosBaixaConfianca: [],
+      criteriosEstimados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'],
+      criteriosLegados: [],
+    });
+    expect(detalharEliminatorias(especie, calcadaEstreitaComFiacao).criteriosEstimados).toEqual([]);
+  });
+
+  it('valor NULL nunca é marcado como estimado: vira pendência', () => {
+    const especie = tree({ id: 13, compat_fiacao: null });
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, { estimados: new Set(['13:compat_fiacao']) });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.criteriosEstimados).not.toContain('Compatibilidade com fiação');
+  });
+
+  it('fiação protegida: o lado que atendeu (porte não grande) decide e marca a estimativa', () => {
+    const especie = tree({ id: 14, compat_fiacao: 'N', porte_altura_classe: 'Médio' });
+    const detalhe = detalharEliminatorias(
+      especie,
+      { q2_5: 'sim_protegida' },
+      { estimados: new Set(['14:compat_fiacao', '14:porte_altura_classe']) },
+    );
+    expect(detalhe).toMatchObject({
+      status: 'aprovada',
+      criteriosEstimados: ['Compatibilidade com fiação'],
+    });
+  });
+});
+
+describe('baixa confiança e legado (decisão do orientador, 30/11)', () => {
+  const calcadaEstreitaComFiacao: Answers = {
+    q2_2: '1_2', q2_5: 'sim_convencional', q2_6: 'lt_4', q3_1: 'sol_pleno',
+  };
+  const calcadaAmpla: Answers = {
+    q2_1: 'gt_4', q2_2: 'gt_4', q2_3: 'sim', q2_4: 'gt_2', q2_5: 'nao', q2_7: 'gt_2', q3_1: 'sol_pleno',
+  };
+
+  it('violação só por estimativa de baixa confiança não elimina: vai para avaliação técnica', () => {
+    // Como as 25 espécies novas: fiação N e faixa 3 m, ambas estimativas de baixa confiança.
+    const angico = tree({ id: 199, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    const baixa = new Set(['199:compat_fiacao', '199:faixa_serv_min_m_recomendada']);
+    const detalhe = detalharEliminatorias(angico, calcadaEstreitaComFiacao, { estimados: baixa, baixaConfianca: baixa });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.violados).toEqual([]);
+    expect(detalhe.violadosBaixaConfianca).toEqual(['Faixa de serviço mínima', 'Compatibilidade com fiação']);
+    expect(detalhe.pendencias).toEqual([
+      `Faixa de serviço mínima: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`,
+      `Compatibilidade com fiação: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`,
+    ]);
+  });
+
+  it('uma violação com base suficiente elimina, mesmo havendo outra de baixa confiança', () => {
+    const especie = tree({ id: 20, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, {
+      baixaConfianca: new Set(['20:faixa_serv_min_m_recomendada']),
+      legados: new Set(['20:compat_fiacao']),
+    });
+    expect(detalhe.status).toBe('eliminada');
+    expect(detalhe.violados).toEqual(['Compatibilidade com fiação']);
+  });
+
+  it('aprovação só por estimativa de baixa confiança também vai para avaliação técnica', () => {
+    const especie = tree({ id: 201, faixa_serv_min_m_recomendada: 3, berco_area_min_m2_recomendada: 9 });
+    const baixa = new Set(['201:faixa_serv_min_m_recomendada', '201:berco_area_min_m2_recomendada']);
+    const detalhe = detalharEliminatorias(especie, calcadaAmpla, { estimados: baixa, baixaConfianca: baixa });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.criteriosBaixaConfianca).toEqual(['Faixa de serviço mínima', 'Área mínima de berço']);
+    expect(detalhe.criteriosEstimados).toEqual([]);
+  });
+
+  it('aprovação com dado legado continua aprovada e marca os critérios para a ressalva', () => {
+    const especie = tree({ id: 30, compat_fiacao: 'C', faixa_serv_min_m_recomendada: 1 });
+    const detalhe = detalharEliminatorias(especie, calcadaEstreitaComFiacao, {
+      legados: new Set(['30:compat_fiacao', '30:faixa_serv_min_m_recomendada', '30:tolerancia_sol_pleno']),
+    });
+    expect(detalhe.status).toBe('aprovada');
+    expect(detalhe.criteriosLegados).toEqual([
+      'Faixa de serviço mínima', 'Compatibilidade com fiação', 'Tolerância a sol pleno',
+    ]);
+  });
+
+  it('fiação protegida: N com porte grande não elimina se um dos lados for de baixa confiança', () => {
+    const especie = tree({ id: 40, compat_fiacao: 'N', porte_altura_classe: 'Grande' });
+    const detalhe = detalharEliminatorias(especie, { q2_5: 'sim_protegida' }, {
+      baixaConfianca: new Set(['40:compat_fiacao']),
+    });
+    expect(detalhe.status).toBe('requer_avaliacao');
+    expect(detalhe.criteriosBaixaConfianca).toEqual(['Compatibilidade com fiação']);
+    expect(detalharEliminatorias(especie, { q2_5: 'sim_protegida' }).status).toBe('eliminada');
+  });
+
+  it('sem classes, o resultado é o de antes (evaluateEliminatory não muda)', () => {
+    const angico = tree({ id: 199, compat_fiacao: 'N', faixa_serv_min_m_recomendada: 3 });
+    expect(evaluateEliminatory(angico, calcadaEstreitaComFiacao).status).toBe('eliminada');
+  });
+
+  it('classifica as linhas: só baixa e muito baixa contam como baixa confiança', () => {
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'baixa' })).toEqual({
+      estimado: true, baixaConfianca: true, legado: false,
+    });
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'muito_baixa_proxy' }).baixaConfianca).toBe(true);
+    expect(classificarLinhaProveniencia({ estado: 'estimativa_ou_cenario', confianca: 'moderada_baixa' }).baixaConfianca).toBe(false);
+    expect(classificarLinhaProveniencia({ estado: 'publicado', confianca: 'baixa' }).baixaConfianca).toBe(false);
+    expect(classificarLinhaProveniencia({ estado: 'legado_sem_validacao_especifica', confianca: 'nao_atribuida' })).toEqual({
+      estimado: false, baixaConfianca: false, legado: true,
+    });
+    const classes = montarClassesProveniencia([
+      { tree_id: 1, campo: 'compat_fiacao', estado: 'estimativa_ou_cenario', confianca: 'baixa' },
+      { tree_id: 2, campo: 'compat_fiacao', estado: 'legado_sem_validacao_especifica', confianca: null },
+    ]);
+    expect([...classes.baixaConfianca]).toEqual(['1:compat_fiacao']);
+    expect([...classes.estimados]).toEqual(['1:compat_fiacao']);
+    expect([...classes.legados]).toEqual(['2:compat_fiacao']);
   });
 });

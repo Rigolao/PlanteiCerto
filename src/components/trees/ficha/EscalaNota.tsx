@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Arvore } from '../../../types/tree';
 import { CLASSES_NIVEL, nivelDaNota, type Polaridade } from '../../../lib/escala';
-import { ROTULO_SEM_DADO } from '../../../lib/provenance';
+import { rotuloSemDado } from '../../../lib/provenance';
 
 interface EscalaNotaProps {
   campo: keyof Arvore;
@@ -28,7 +28,7 @@ export function EscalaNota({ campo, rotulo, dica, valor, polaridade, selo }: Esc
           {dica && <div className="text-[11px] text-muted-foreground">{dica}</div>}
         </div>
         {valor == null ? (
-          <span className="text-[13px] text-muted-foreground">{ROTULO_SEM_DADO}</span>
+          <span className="text-right text-[13px] text-muted-foreground">{rotuloSemDado(campo)}</span>
         ) : (
           <div className="flex shrink-0 items-center gap-2">
             <div aria-hidden="true" className="flex gap-[3px]">

@@ -77,6 +77,17 @@ const CENARIO_PROJECAO = 'Cenário: boas condições · muda inicial DAP 3 cm / 
 // no Postgres rejeita a linha inteira.
 const enumOpcional = { setValueAs: (v: string) => (v === '' ? null : v) };
 
+const FOLHAGENS = ['Perenifólia', 'Decídua', 'Semidecídua'];
+const CONFIANCAS_BVOC = ['baixa', 'baixa-média', 'média', 'média-alta'];
+
+/**
+ * Valor qualificado do R107 (ex.: "Variável: perenifólia a semidecídua") que não está nas opções:
+ * vira uma opção extra para o select não trocar o texto do orientador pela primeira opção ao salvar.
+ */
+function foraDaLista(valor: string | null | undefined, opcoes: string[]): boolean {
+  return valor != null && valor !== '' && !opcoes.includes(valor);
+}
+
 export function TreeFormModal({ isOpen, onClose, tree }: TreeFormModalProps) {
   const isEditing = !!tree;
   const createTree = useCreateTree();
@@ -117,7 +128,10 @@ export function TreeFormModal({ isOpen, onClose, tree }: TreeFormModalProps) {
       }
     }
 
-    const treeData = { ...data, foto: fotoUrl };
+    // `imagem` vem do embed de tree_images em useTrees; não é coluna de trees.
+    const { imagem: _imagem, ...campos } = data;
+    void _imagem;
+    const treeData = { ...campos, foto: fotoUrl };
 
     if (isEditing && tree) {
       updateTree.mutate({ id: tree.id, ...treeData }, { onSuccess: handleClose });
@@ -176,6 +190,9 @@ export function TreeFormModal({ isOpen, onClose, tree }: TreeFormModalProps) {
                 <option value="Perenifólia">Perenifólia</option>
                 <option value="Decídua">Decídua</option>
                 <option value="Semidecídua">Semidecídua</option>
+                {foraDaLista(tree?.decidua_perenifolia, FOLHAGENS) && (
+                  <option value={tree!.decidua_perenifolia!}>{tree!.decidua_perenifolia}</option>
+                )}
               </select>
             </div>
 
@@ -393,6 +410,9 @@ export function TreeFormModal({ isOpen, onClose, tree }: TreeFormModalProps) {
                 <option value="baixa-média">Baixa-média</option>
                 <option value="média">Média</option>
                 <option value="média-alta">Média-alta</option>
+                {foraDaLista(tree?.confianca_bvoc, CONFIANCAS_BVOC) && (
+                  <option value={tree!.confianca_bvoc!}>{tree!.confianca_bvoc}</option>
+                )}
               </select>
             </div>
 

@@ -10,7 +10,8 @@ describe('TreePhoto', () => {
 
     const img = screen.getByRole('img', { name: 'Ipê Amarelo' });
     expect(img).toHaveAttribute('src', 'https://example.com/ipe.jpg');
-    expect(img).toHaveClass('w-full', 'h-64');
+    expect(img).toHaveClass('object-contain');
+    expect(img.parentElement).toHaveClass('w-full', 'h-64');
     expect(screen.queryByText(LEGENDA)).not.toBeInTheDocument();
   });
 

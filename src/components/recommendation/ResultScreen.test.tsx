@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import { TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO } from '../../lib/avisosRecomendacao';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResultScreen } from './ResultScreen';
@@ -20,6 +21,13 @@ vi.mock('../../hooks/useAuth', () => ({ useAuth: mocks.useAuth }));
 vi.mock('../../hooks/useFavorites', () => ({ useFavorites: mocks.useFavorites }));
 vi.mock('../../hooks/useTreeProvenance', () => ({
   useTreeProvenance: mocks.useTreeProvenance,
+}));
+vi.mock('../../hooks/useTreeServices', () => ({
+  useTreeServices: () => ({ servicos: null, loading: false, indisponivel: false }),
+}));
+
+vi.mock('../../hooks/useTreeCarbon', () => ({
+  useTreeCarbon: () => ({ carbono: null, loading: false, indisponivel: true }),
 }));
 
 const CRITERIA: CriteriaSummary = {
@@ -416,5 +424,58 @@ describe('ResultScreen: cores por nível', () => {
 
     expect(approvedGrid().querySelector('.bg-nivel-baixo')).not.toBeNull();
     expect(document.querySelector('.bg-red-400')).toBeNull();
+  });
+});
+
+describe('ResultScreen: critérios decididos por estimativa (R107: uso apenas com aviso)', () => {
+  it('asks to confirm on site the criteria an approved species passed with estimated values', () => {
+    renderScreen({
+      trees: [approved({ criterios_estimados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'] })],
+      pendingTrees: [],
+    });
+    expect(within(approvedGrid()).getByTestId('criterios-estimados')).toHaveTextContent(
+      'Confirmar no local (estimativa preventiva): Faixa de serviço mínima, Compatibilidade com fiação',
+    );
+  });
+
+  it('shows the same note on a pending card, next to the missing data', () => {
+    renderScreen({ pendingTrees: [pending({ criterios_estimados: ['Tolerância a sol pleno'] })] });
+    expect(within(pendingSection()).getByTestId('criterios-estimados')).toHaveTextContent('Tolerância a sol pleno');
+  });
+
+  it('shows nothing when no criterion used an estimate or the function predates the field', () => {
+    renderScreen({ trees: [approved({ criterios_estimados: [] })], pendingTrees: [pending()] });
+    expect(screen.queryByTestId('criterios-estimados')).not.toBeInTheDocument();
+  });
+});
+
+describe('ResultScreen: baixa confiança e dado legado (orientador, 30/11)', () => {
+  it('explains the low-confidence estimate on a pending card, without opening the sheet', () => {
+    renderScreen({
+      pendingTrees: [pending({
+        pendencias: ['Compatibilidade com fiação: compatibilidade não confirmada (estimativa de baixa confiança)'],
+        criterios_baixa_confianca: ['Compatibilidade com fiação'],
+      })],
+    });
+    const secao = pendingSection();
+    expect(within(secao).getByTestId('criterios-baixa-confianca')).toHaveTextContent(TEXTO_BAIXA_CONFIANCA);
+    expect(secao).toHaveTextContent('Compatibilidade com fiação: compatibilidade não confirmada');
+    expect(secao).toHaveTextContent('estimativas de baixa confiança');
+  });
+
+  it('shows the historical-data caveat on an approved card, listing the criteria', () => {
+    renderScreen({
+      trees: [approved({ criterios_legados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'] })],
+      pendingTrees: [],
+    });
+    const aviso = within(approvedGrid()).getByTestId('criterios-legados');
+    expect(aviso).toHaveTextContent(TEXTO_LEGADO);
+    expect(aviso).toHaveTextContent('Critérios com dado histórico: Faixa de serviço mínima, Compatibilidade com fiação');
+  });
+
+  it('shows no caveat when the decisive values are neither legacy nor low-confidence', () => {
+    renderScreen({ trees: [approved()], pendingTrees: [pending()] });
+    expect(screen.queryByTestId('criterios-legados')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('criterios-baixa-confianca')).not.toBeInTheDocument();
   });
 });

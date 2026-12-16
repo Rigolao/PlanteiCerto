@@ -1,6 +1,15 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { OrigemValor, ProvenanceRecord } from '../../types/provenance';
-import { origemClasse, origemLabel, segmentarLinks, type OrigemClasse } from '../../lib/provenance';
+import {
+  classeDoRegistro,
+  EXPLICACAO_VINCULO_PENDENTE,
+  ehRubrica,
+  ROTULO_PUBLICADO_VINCULO_PENDENTE,
+  origemLabel,
+  rotuloDoRegistro,
+  segmentarLinks,
+  type OrigemClasse,
+} from '../../lib/provenance';
 
 interface ProvenanceBadgeProps {
   record?: ProvenanceRecord;
@@ -21,8 +30,11 @@ const ROTULO_CURTO_OUTRO: Partial<Record<OrigemValor, string>> = {
 
 const ESTILO_POR_CLASSE: Record<OrigemClasse, string> = {
   publicado: 'bg-primary/10 text-primary',
+  publicado_pendente: 'border border-dashed border-primary/50 bg-primary/5 text-primary',
   calculado: 'bg-primary/10 text-primary',
   estimado: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+  legado: 'border border-border bg-muted text-muted-foreground',
+  cadastro: 'bg-muted text-muted-foreground',
   outro: 'bg-muted text-muted-foreground',
   nao_avaliado: 'bg-muted text-muted-foreground',
 };
@@ -30,20 +42,25 @@ const ESTILO_POR_CLASSE: Record<OrigemClasse, string> = {
 /**
  * Rótulo curto do selo. Notas de rubrica mantêm o rótulo completo para ficarem
  * identificadas como estimativa. Registros "sem dado admissível" não ganham selo:
- * o valor da ficha já mostra "Não avaliado".
+ * o valor da ficha já mostra o texto de lacuna.
  */
-function rotuloCurto(origem: OrigemValor): string | null {
-  if (origem === 'estimated_rubric') return origemLabel(origem);
-  const classe = origemClasse(origem);
-  switch (classe) {
+function rotuloCurto(record: ProvenanceRecord): string | null {
+  if (ehRubrica(record)) return origemLabel('estimated_rubric');
+  switch (classeDoRegistro(record)) {
     case 'publicado':
       return 'Publicado';
+    case 'publicado_pendente':
+      return ROTULO_PUBLICADO_VINCULO_PENDENTE;
     case 'calculado':
       return 'Calculado';
     case 'estimado':
       return 'Estimado';
+    case 'legado':
+      return 'Legado não validado';
+    case 'cadastro':
+      return 'Cadastro';
     case 'outro':
-      return ROTULO_CURTO_OUTRO[origem] ?? origemLabel(origem);
+      return ROTULO_CURTO_OUTRO[record.origem as OrigemValor] ?? origemLabel(record.origem);
     case 'nao_avaliado':
       return null;
   }
@@ -85,23 +102,33 @@ export function ProvenanceBadge({ record, modo = 'tabela', className = 'items-st
     );
   }
 
-  const rotulo = rotuloCurto(record.origem);
-  const confiancaInline = record.origem === 'estimated_rubric' && record.confianca
+  const rotulo = rotuloCurto(record);
+  const confiancaInline = ehRubrica(record) && record.confianca
     ? `confiança ${record.confianca}`
     : null;
+  const fonteTemUrlPublica = record.url_publica != null && (record.fonte ?? '').includes(record.url_publica);
+  const linha = (nome: string, valor: string | null | undefined, comLinks = false) =>
+    valor ? [{ rotulo: nome, valor: comLinks ? <TextoComLinks texto={valor} /> : valor }] : [];
   const detalhes: { rotulo: string; valor: ReactNode }[] = [
-    { rotulo: 'Origem', valor: origemLabel(record.origem) },
-    ...(record.fonte ? [{ rotulo: 'Fonte', valor: <TextoComLinks texto={record.fonte} /> }] : []),
-    ...(record.metodo ? [{ rotulo: 'Método', valor: record.metodo }] : []),
-    ...(record.confianca ? [{ rotulo: 'Confiança', valor: record.confianca }] : []),
-    ...(record.observacao ? [{ rotulo: 'Observação', valor: record.observacao }] : []),
+    { rotulo: 'Origem', valor: rotuloDoRegistro(record) },
+    ...(classeDoRegistro(record) === 'publicado_pendente' ? linha('O que isso significa', EXPLICACAO_VINCULO_PENDENTE) : []),
+    ...(record.estado && record.classe ? linha('Classe da evidência', record.classe) : []),
+    ...linha('Fonte', record.fonte, true),
+    ...(fonteTemUrlPublica ? [] : linha('URL pública', record.url_publica, true)),
+    ...linha('Localização na fonte', record.localizador),
+    ...linha('Método', record.metodo),
+    ...linha('Confiança', record.confianca),
+    ...linha('Condições e qualificação', record.qualificador),
+    ...linha('Limites de uso', record.limite),
+    ...linha('Observação', record.observacao),
+    ...linha('Orientação para o uso', record.acao_app),
   ];
 
   return (
     <div className={`flex min-w-0 max-w-full flex-col gap-0.5 ${className}`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
         {rotulo && (
-          <span className={`rounded-full px-[7px] py-px text-[11px] font-medium leading-snug ${ESTILO_POR_CLASSE[origemClasse(record.origem)]}`}>
+          <span className={`rounded-full px-[7px] py-px text-[11px] font-medium leading-snug ${ESTILO_POR_CLASSE[classeDoRegistro(record)]}`}>
             {rotulo}
           </span>
         )}
