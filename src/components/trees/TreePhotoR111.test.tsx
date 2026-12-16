@@ -150,14 +150,61 @@ describe('imagem de reserva: crédito da obra exibida (Bugbot, PR #3)', () => {
     url_reserva: `${BASE}/web/secundarias/142.jpg`,
   });
 
-  it('tells the sheet when it falls back to the reserve image', () => {
-    const img = comReserva();
-    const aviso = vi.fn();
-    render(<TreePhoto foto={img.url_web} imagem={img} alt="Guarantã" onUsandoReserva={aviso} />);
+  const creditoNaFoto = (img: ImagemArvore) => (
+    <TreePhoto
+      foto={img.url_web}
+      imagem={img}
+      alt="Guarantã"
+      legenda={({ usandoReserva }) => <CreditoImagem foto={img.url_web} imagem={img} usandoReserva={usandoReserva} />}
+    />
+  );
+  const creditoReserva = {
+    carregando: false,
+    credito: {
+      autor: 'João Medeiros', credito: null, licenca: 'CC BY 2.0', licenca_url: null, fonte_url: null,
+      url_original: `${BASE}/original/secundarias/142.jpg`, url_web: `${BASE}/web/secundarias/142.jpg`,
+    },
+  };
 
-    expect(aviso).toHaveBeenLastCalledWith(false);
+  it('shows the credit of the image actually on screen, switching to the reserve when the primary fails', () => {
+    mocks.useCreditoReserva.mockReturnValue(creditoReserva);
+    const img = comReserva();
+    render(creditoNaFoto(img));
+
+    expect(screen.getByTestId('credito-imagem')).toHaveTextContent('Autor da principal');
     fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
-    expect(aviso).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId('credito-imagem')).toHaveTextContent('Foto: João Medeiros');
+    expect(screen.getByTestId('credito-imagem')).not.toHaveTextContent('Autor da principal');
+  });
+
+  it('keeps the reserve credit when the same species is refreshed with a new object (same URLs)', () => {
+    mocks.useCreditoReserva.mockReturnValue(creditoReserva);
+    const img = comReserva();
+    const { rerender } = render(creditoNaFoto(img));
+    fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
+
+    rerender(creditoNaFoto({ ...img }));
+    expect(screen.getByRole('img', { name: 'Guarantã' })).toHaveAttribute('src', img.url_reserva);
+    expect(screen.getByTestId('credito-imagem')).toHaveTextContent('Foto: João Medeiros');
+  });
+
+  it('starts with the primary credit when the sheet is opened again (new mount)', () => {
+    mocks.useCreditoReserva.mockReturnValue(creditoReserva);
+    const img = comReserva();
+    const primeira = render(creditoNaFoto(img));
+    fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
+    primeira.unmount();
+
+    render(creditoNaFoto(img));
+    expect(screen.getByTestId('credito-imagem')).toHaveTextContent('Autor da principal');
+  });
+
+  it('shows no credit when only the generic drawing is left', () => {
+    const img = comReserva();
+    render(creditoNaFoto(img));
+    fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
+    fireEvent.error(screen.getByRole('img', { name: 'Guarantã' }));
+    expect(screen.queryByTestId('credito-imagem')).not.toBeInTheDocument();
   });
 
   it('credits the reserve image, not the primary one, while the reserve is shown', () => {

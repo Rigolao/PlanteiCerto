@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { imagemVigente, type ImagemArvore, type TipoVisual } from '../../types/tree';
 
 interface TreePhotoProps {
@@ -14,8 +14,12 @@ interface TreePhotoProps {
   lazy?: boolean;
   /** Rótulo do tipo de imagem: completo (ficha) ou curto, com o completo em `title` (cards). Compact usa o curto. */
   rotulo?: 'completo' | 'curto';
-  /** Avisa quando passa a exibir (true) ou deixa de exibir (false) a imagem de reserva, para o crédito acompanhar. */
-  onUsandoReserva?: (ativa: boolean) => void;
+  /**
+   * Conteúdo logo abaixo da imagem exibida (o crédito, na ficha). Recebe se a imagem na tela é a
+   * reserva: o estado fica num só lugar, então o crédito sempre corresponde à obra mostrada.
+   * Não aparece com o desenho genérico, porque aí nenhuma imagem é exibida.
+   */
+  legenda?: (info: { usandoReserva: boolean }) => ReactNode;
 }
 
 const LEGENDA_SEM_FOTO = 'Imagem ilustrativa — espécie sem foto';
@@ -67,7 +71,7 @@ function DesenhoGenerico({ className, compact }: { className: string; compact: b
  * são foto da árvore inteira (apoio botânico, ilustração, foto provisória) levam o rótulo do mapa visual
  * R111 sobre a imagem. Se a URL falhar, tenta a reserva e depois o desenho genérico: nunca imagem quebrada.
  */
-export function TreePhoto({ foto, imagem: imagemBruta, alt, className = '', compact = false, lazy = false, rotulo: modoRotulo = 'completo', onUsandoReserva }: TreePhotoProps) {
+export function TreePhoto({ foto, imagem: imagemBruta, alt, className = '', compact = false, lazy = false, rotulo: modoRotulo = 'completo', legenda }: TreePhotoProps) {
   const imagem = imagemVigente(foto, imagemBruta);
   const fontes = [imagem?.url_web ?? foto, imagem?.url_reserva].filter((u): u is string => !!u);
   const chave = fontes.join('|');
@@ -75,18 +79,14 @@ export function TreePhoto({ foto, imagem: imagemBruta, alt, className = '', comp
   if (estado.chave !== chave) setEstado({ chave, indice: 0 });
   const indice = estado.chave === chave ? estado.indice : 0;
   const atual = fontes[indice];
-  const exibindoReserva = indice > 0 && atual != null && atual === imagem?.url_reserva;
-
-  useEffect(() => {
-    onUsandoReserva?.(exibindoReserva);
-  }, [exibindoReserva, onUsandoReserva]);
-
   if (!atual) return <DesenhoGenerico className={className} compact={compact} />;
 
   const usandoReserva = indice > 0;
+  const exibindoReserva = usandoReserva && atual === imagem?.url_reserva;
   const rotulo = usandoReserva ? null : rotuloDaImagem(imagem);
 
   return (
+    <>
     <div className={`relative overflow-hidden bg-muted ${className}`}>
       {/* Fundo: a mesma imagem ampliada e desfocada preenche as faixas que o `contain` deixa
           quando a proporção da foto difere da do card. Decorativa: fora da árvore de acessibilidade. */}
@@ -121,5 +121,7 @@ export function TreePhoto({ foto, imagem: imagemBruta, alt, className = '', comp
         )
       )}
     </div>
+    {legenda?.({ usandoReserva: exibindoReserva })}
+    </>
   );
 }

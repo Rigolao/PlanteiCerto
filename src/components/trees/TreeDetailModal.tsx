@@ -395,14 +395,11 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
   const [lastArvore, setLastArvore] = useState<Arvore | null>(arvore);
   const [aba, setAba] = useState<AbaId>('geral');
   const [estavaAberta, setEstavaAberta] = useState(isOpen);
-  // A foto principal falhou e a ficha mostra a reserva: o crédito passa a ser o da reserva.
-  const [usandoReserva, setUsandoReserva] = useState(false);
   // A ficha sempre começa na Visão geral: ao abrir (clique no card) e quando a espécie muda.
   // O componente fica montado nas páginas, então o ajuste é feito durante o render.
   if (arvore && arvore !== lastArvore) {
     setLastArvore(arvore);
     setAba('geral');
-    setUsandoReserva(false);
   }
   if (isOpen !== estavaAberta) {
     setEstavaAberta(isOpen);
@@ -430,13 +427,15 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
               imagem={displayArvore.imagem}
               alt={displayArvore.nome_popular}
               className="h-44 w-full sm:h-[150px] sm:w-[200px] sm:rounded-xl"
-              onUsandoReserva={setUsandoReserva}
-            />
-            <CreditoImagem
-              foto={displayArvore.foto}
-              imagem={displayArvore.imagem}
-              usandoReserva={usandoReserva}
-              className="px-4 pt-1 sm:px-0"
+              legenda={({ usandoReserva }) => (
+                // A foto informa qual imagem está na tela: se a principal falhou, o crédito é o da reserva.
+                <CreditoImagem
+                  foto={displayArvore.foto}
+                  imagem={displayArvore.imagem}
+                  usandoReserva={usandoReserva}
+                  className="px-4 pt-1 sm:px-0"
+                />
+              )}
             />
           </div>
           <div className="min-w-0 px-4 pt-3.5 sm:px-0 sm:pr-24 sm:pt-0">
