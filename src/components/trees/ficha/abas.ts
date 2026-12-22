@@ -21,6 +21,8 @@ export interface GrupoFicha {
   layout: 'tiles' | 'escalas';
   colunas: string;
   itens: ItemFicha[];
+  /** Ressalva exibida enquanto algum valor do grupo não tiver base publicada ou calculada. */
+  avisoSemValidacao?: string;
 }
 
 export interface AbaFicha {
@@ -113,6 +115,11 @@ function fiacao(valor: Arvore['compat_fiacao']): string {
   return ROTULO_SEM_DADO;
 }
 
+/** Pedido do orientador (12/2026): faixa, berço e solo são legado ou estimativa, não recomendação técnica. */
+export const AVISO_ESPACO_SEM_VALIDACAO =
+  'Estes números vêm do cadastro histórico ou de estimativas e não são recomendação de plantio. '
+  + 'Confirme a faixa de serviço, o berço e o solo com avaliação técnica no local.';
+
 const COLUNAS_ESCALAS = 'grid-cols-1 sm:grid-cols-2';
 const DICA_MAIOR_PIOR = 'potencial; quanto maior, pior';
 
@@ -191,29 +198,30 @@ export const ABAS_FICHA: AbaFicha[] = [
     id: 'urbano',
     rotulo: 'Urbano',
     titulo: 'Urbanismo e manutenção',
-    descricao: 'Espaço que a espécie exige na calçada, riscos e manejo.',
+    descricao: 'Espaço de referência na calçada, riscos e manejo.',
     icone: Building2,
     grupos: [
       {
-        titulo: 'Espaço mínimo recomendado',
+        titulo: 'Espaço para plantio: valores de referência',
+        avisoSemValidacao: AVISO_ESPACO_SEM_VALIDACAO,
         layout: 'tiles',
         colunas: 'grid-cols-2 sm:grid-cols-3',
         itens: [
           {
             tipo: 'tile',
-            rotulo: 'Faixa de serviço mín.',
+            rotulo: 'Faixa de serviço',
             campos: [{ campo: 'faixa_serv_min_m_recomendada', rotulo: 'Faixa de serviço' }],
             valor: a => formatMedida(a.faixa_serv_min_m_recomendada, 'm'),
           },
           {
             tipo: 'tile',
-            rotulo: 'Berço mín.',
+            rotulo: 'Berço',
             campos: [{ campo: 'berco_area_min_m2_recomendada', rotulo: 'Berço' }],
             valor: a => formatMedida(a.berco_area_min_m2_recomendada, 'm²'),
           },
           {
             tipo: 'tile',
-            rotulo: 'Volume de solo mín.',
+            rotulo: 'Volume de solo',
             campos: [{ campo: 'volume_solo_min_m3_recomendado', rotulo: 'Volume de solo' }],
             valor: a => formatMedida(a.volume_solo_min_m3_recomendado, 'm³'),
           },

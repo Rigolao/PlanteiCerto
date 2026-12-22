@@ -1,10 +1,12 @@
 import { useId, useState } from 'react';
 import { Info } from 'lucide-react';
 import { Detalhes, Titulo } from './DetalhesFonte';
+import type { Arvore } from '../../../types/tree';
 import type { IdadeCenario, ServicosArvore } from '../../../types/servicos';
 import {
   IDADES_CENARIO,
   ROTULO_NAO_QUANTIFICADO,
+  baseDoValorBvoc,
   bvocParcial,
   cenarioBvoc,
   cenarioPM,
@@ -18,7 +20,11 @@ interface ServicosEcossistemicosProps {
   servicos: ServicosArvore | null;
   loading: boolean;
   indisponivel: boolean;
+  /** Classificação qualitativa de BVOC da espécie, lida junto do valor estimado. */
+  classificacao?: ClassificacaoBvocArvore;
 }
+
+type ClassificacaoBvocArvore = Pick<Arvore, 'classe_bvoc' | 'evidencia_bvoc' | 'confianca_bvoc' | 'exibir_aviso_bvoc'>;
 
 const TITULO = 'Serviços ecossistêmicos — valores quantitativos';
 const NOTA_FAIXA_PM =
@@ -27,6 +33,25 @@ const NOTA_INTERPRETACAO =
   'Remoção de PM e emissões de BVOCs são resultados de modelos distintos. O OFP indica reatividade fotoquímica '
   + 'potencial; não é remoção de O₃ nem concentração de ozônio. A referência horária de BVOCs não pode ser '
   + 'multiplicada por 8.760 h para obter emissão anual. Estimativas, limites e fontes acompanham os valores.';
+
+const CLASSE_BVOC: Record<string, string> = { baixo: 'baixa', moderado: 'moderada', alto: 'alta' };
+
+/**
+ * Classe qualitativa da espécie. "Desconhecido" e "indeterminado" viram "não determinada", com o motivo:
+ * sem isso, a classe parece contradizer o valor estimado pelo modelo (orientador, 12/2026).
+ */
+function ClassificacaoBvoc({ classificacao }: { classificacao?: ClassificacaoBvocArvore }) {
+  const classe = classificacao?.classe_bvoc;
+  if (!classe) return null;
+  const determinada = CLASSE_BVOC[classe];
+  return (
+    <p data-testid="classificacao-bvoc" className="text-[12px] leading-snug text-foreground">
+      <strong>{`Classificação da espécie: ${determinada ?? 'não determinada'}. `}</strong>
+      {!determinada && 'Os dados disponíveis não permitem dizer se a emissão da espécie é baixa, moderada ou alta. '}
+      {classificacao.exibir_aviso_bvoc && 'Evidência limitada.'}
+    </p>
+  );
+}
 
 function Numero({ rotulo, valor, unidade, testId }: { rotulo: string; valor: number | null | undefined; unidade: string; testId: string }) {
   const texto = formatarServico(valor);
@@ -51,7 +76,7 @@ function Numero({ rotulo, valor, unidade, testId }: { rotulo: string; valor: num
  * 30 anos (carga R111, base R107). Os números vêm das tabelas de cenário, sem novos cálculos além da
  * conversão kg → g das faixas de PM. NULL aparece como "Não quantificado", nunca zero.
  */
-export function ServicosEcossistemicos({ servicos, loading, indisponivel }: ServicosEcossistemicosProps) {
+export function ServicosEcossistemicos({ servicos, loading, indisponivel, classificacao }: ServicosEcossistemicosProps) {
   const [idade, setIdade] = useState<IdadeCenario>(10);
   const grupoId = useId();
 
@@ -70,6 +95,12 @@ export function ServicosEcossistemicos({ servicos, loading, indisponivel }: Serv
         <p className="text-xs text-muted-foreground">
           {indisponivel ? 'Cenários de serviços ecossistêmicos indisponíveis no momento.' : 'Sem cenários de serviços ecossistêmicos para esta espécie.'}
         </p>
+        {classificacao?.classe_bvoc && (
+          <div>
+            <div className="text-[13px] font-semibold text-foreground">Emissões de BVOCs</div>
+            <ClassificacaoBvoc classificacao={classificacao} />
+          </div>
+        )}
       </section>
     );
   }
@@ -78,6 +109,7 @@ export function ServicosEcossistemicos({ servicos, loading, indisponivel }: Serv
   const bv = cenarioBvoc(servicos, idade);
   const fatores = servicos?.fatores ?? null;
   const parcial = bvocParcial(bv);
+  const baseBvoc = parcial || bv?.iso_mt_ref_mg_arvore_h != null ? baseDoValorBvoc(fatores) : null;
   const confianca = bv?.confianca ?? fatores?.confianca ?? null;
 
   return (
@@ -142,12 +174,23 @@ export function ServicosEcossistemicos({ servicos, loading, indisponivel }: Serv
                 : '.'}
             </p>
           )}
+          {(baseBvoc || classificacao?.classe_bvoc) && (
+            <div className="flex flex-col gap-1 rounded-md bg-card px-2.5 py-1.5">
+              {baseBvoc && (
+                <p data-testid="base-valor-bvoc" className="text-[12px] leading-snug text-foreground">
+                  <strong>{`${baseBvoc.titulo} `}</strong>
+                  {baseBvoc.explicacao}
+                </p>
+              )}
+              <ClassificacaoBvoc classificacao={classificacao} />
+            </div>
+          )}
           <p className="text-[11px] leading-snug text-muted-foreground">
             Condições de referência: 30 °C e PAR de 1.000 µmol/m²/s. OFP não é ozônio atmosférico efetivamente formado.
           </p>
           {confianca && (
             <span className="self-start rounded-full bg-amber-100 px-2 py-px text-[11px] font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
-              {`Confiança: ${confianca}`}
+              {`Confiança do valor: ${confianca}`}
             </span>
           )}
           <Detalhes
@@ -165,6 +208,8 @@ export function ServicosEcossistemicos({ servicos, loading, indisponivel }: Serv
               { rotulo: 'Método (isopreno / monoterpenos)', valor: fatores ? `${fatores.metodo_iso ?? '—'} / ${fatores.metodo_mt ?? '—'}` : null },
               { rotulo: 'Fonte dos fatores', valor: fatores?.fonte_ef },
               { rotulo: 'Fonte da reatividade', valor: fatores?.fonte_mir },
+              { rotulo: 'Evidência da classificação da espécie', valor: classificacao?.evidencia_bvoc },
+              { rotulo: 'Confiança da classificação da espécie', valor: classificacao?.confianca_bvoc },
               { rotulo: 'Limitações', valor: [fatores?.limite, bv?.limites].filter(Boolean).join(' ') || null },
             ]}
           />

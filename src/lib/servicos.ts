@@ -1,4 +1,4 @@
-import type { CenarioBvocOfp, CenarioPM, IdadeCenario, ServicosArvore } from '../types/servicos';
+import type { CenarioBvocOfp, CenarioPM, FatoresBvoc, IdadeCenario, ServicosArvore } from '../types/servicos';
 
 export const IDADES_CENARIO: IdadeCenario[] = [10, 20, 30];
 
@@ -40,6 +40,26 @@ export function cenarioBvoc(servicos: ServicosArvore | null, idade: IdadeCenario
 /** Só monoterpenos quantificados (isopreno indisponível): mostra MT e o OFP parcial, nunca soma. */
 export function bvocParcial(c: CenarioBvocOfp | null): boolean {
   return c != null && c.iso_mt_ref_mg_arvore_h == null && c.mt_ref_mg_arvore_h != null;
+}
+
+const METODO_COM_DADO_DA_ESPECIE = /species|esp[eé]cie/i;
+
+/**
+ * De onde vem o valor de BVOC. Quase todas as espécies usam fatores de gênero, família ou modelo genérico
+ * (estimativa indireta); poucas têm dado publicado da própria espécie em pelo menos um dos compostos.
+ */
+export function baseDoValorBvoc(fatores: FatoresBvoc | null): { titulo: string; explicacao: string } | null {
+  if (!fatores) return null;
+  const comDadoDaEspecie = [fatores.metodo_iso, fatores.metodo_mt].some(m => m != null && METODO_COM_DADO_DA_ESPECIE.test(m));
+  return comDadoDaEspecie
+    ? {
+      titulo: 'Valor estimado com dado publicado da espécie.',
+      explicacao: 'O dado cobre pelo menos um dos compostos e foi transferido para este cenário; não é medição desta árvore.',
+    }
+    : {
+      titulo: 'Valor estimado por modelo indireto.',
+      explicacao: 'Usa fatores de gênero, de família ou de modelo genérico; não é medição da espécie.',
+    };
 }
 
 export function temServicos(servicos: ServicosArvore | null): boolean {

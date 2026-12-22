@@ -94,7 +94,7 @@ describe('CompareModal gaps', () => {
     const fiacao = screen.getAllByText('Compatibilidade com Fiação')[0].parentElement as HTMLElement;
     expect(within(fiacao).getByText('Não avaliado')).toBeInTheDocument();
 
-    const berco = screen.getAllByText('Berço Mínimo (m²)')[0].parentElement as HTMLElement;
+    const berco = screen.getAllByText('Berço de referência (m²)')[0].parentElement as HTMLElement;
     expect(within(berco).getByText('Não avaliado')).toBeInTheDocument();
   });
 
@@ -112,7 +112,7 @@ describe('CompareModal gaps', () => {
     expect(within(alturaMaxima).getByText('0 m')).toBeInTheDocument();
     const copa = screen.getAllByText('Diâmetro da Copa')[0].parentElement as HTMLElement;
     expect(within(copa).getByText('0 m')).toBeInTheDocument();
-    const berco = screen.getAllByText('Berço Mínimo (m²)')[0].parentElement as HTMLElement;
+    const berco = screen.getAllByText('Berço de referência (m²)')[0].parentElement as HTMLElement;
     expect(within(berco).getByText('0 m²')).toBeInTheDocument();
   });
 });
@@ -127,8 +127,9 @@ describe('CompareModal units', () => {
     const copa = screen.getAllByText('Diâmetro da Copa')[0].parentElement as HTMLElement;
     expect(within(copa).getByText('8 m')).toBeInTheDocument();
     expect(within(copa).getByText('(Média)')).toBeInTheDocument();
-    const berco = screen.getAllByText('Berço Mínimo (m²)')[0].parentElement as HTMLElement;
+    const berco = screen.getAllByText('Berço de referência (m²)')[0].parentElement as HTMLElement;
     expect(within(berco).getByText('2 m²')).toBeInTheDocument();
+    expect(within(berco).getByText(/Sem validação técnica/)).toBeInTheDocument();
   });
 
   it('labels a missing class next to a known measure', () => {

@@ -201,8 +201,11 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                   <ScaleRating value={tree.potencial_sombra_1a5} />
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-xs mb-0.5">Berço Mínimo (m²)</span>
-                  <span className="font-semibold text-foreground">{formatMedida(tree.berco_area_min_m2_recomendada, 'm²')}</span>
+                  <span className="text-muted-foreground block text-xs mb-0.5">Berço de referência (m²)</span>
+                  <span className="font-medium text-muted-foreground">{formatMedida(tree.berco_area_min_m2_recomendada, 'm²')}</span>
+                  {tree.berco_area_min_m2_recomendada != null && (
+                    <span className="block text-xs text-muted-foreground">Sem validação técnica; ver a origem na ficha.</span>
+                  )}
                 </div>
               </div>
             ))}
@@ -330,8 +333,11 @@ export const CompareModal = memo(function CompareModal({ trees, isOpen, onClose 
                         <ScaleRating value={tree.potencial_sombra_1a5} />
                       </div>
                       <div>
-                        <span className="text-muted-foreground block text-xs mb-0.5">Berço Mínimo (m²)</span>
-                        <span className="font-semibold text-foreground">{formatMedida(tree.berco_area_min_m2_recomendada, 'm²')}</span>
+                        <span className="text-muted-foreground block text-xs mb-0.5">Berço de referência (m²)</span>
+                        <span className="font-medium text-muted-foreground">{formatMedida(tree.berco_area_min_m2_recomendada, 'm²')}</span>
+                        {tree.berco_area_min_m2_recomendada != null && (
+                          <span className="block text-xs text-muted-foreground">Sem validação técnica; ver a origem na ficha.</span>
+                        )}
                       </div>
                     </>
                   )}

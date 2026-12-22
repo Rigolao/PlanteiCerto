@@ -116,6 +116,16 @@ export function classeDoRegistro(registro: RegistroOrigem): OrigemClasse {
   return origemClasse(registro.origem);
 }
 
+/**
+ * Valor com base publicada ou calculada, que pode ser apresentado como referência técnica. Legado,
+ * estimativa, vínculo documental pendente ou origem desconhecida não contam.
+ */
+export function temValidacao(registro: RegistroOrigem | null | undefined): boolean {
+  if (!registro) return false;
+  const classe = classeDoRegistro(registro);
+  return classe === 'publicado' || classe === 'calculado';
+}
+
 /** Rótulo completo da origem do valor (linha "Origem" de "Ver detalhes"). */
 export function rotuloDoRegistro(registro: RegistroOrigem): string {
   if (registro.estado) return ROTULOS_ESTADO[registro.estado] ?? registro.estado;

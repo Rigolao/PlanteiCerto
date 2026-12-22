@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Arvore } from '../../types/tree';
 import type { ProvenanceMap } from '../../types/provenance';
-import { ehRotuloSemDado, formatProjection, ROTULO_SEM_DADO } from '../../lib/provenance';
+import { ehRotuloSemDado, formatProjection, ROTULO_SEM_DADO, temValidacao } from '../../lib/provenance';
 import { formatMedida } from '../../lib/format';
 import { contarOrigens } from '../../lib/resumoOrigem';
 import { useTreeProvenance } from '../../hooks/useTreeProvenance';
@@ -19,7 +19,7 @@ import { FichaAbas } from './ficha/FichaAbas';
 import { EscalaNota } from './ficha/EscalaNota';
 import { LegendaNiveis } from './ficha/LegendaNiveis';
 import { ResumoOrigem } from './ficha/ResumoOrigem';
-import { Globe, Home, Info } from 'lucide-react';
+import { Globe, Home, TriangleAlert } from 'lucide-react';
 
 interface TreeDetailModalProps {
   arvore: Arvore | null;
@@ -28,14 +28,6 @@ interface TreeDetailModalProps {
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
 }
-
-const CLASSE_BVOC_LABEL: Record<string, string> = {
-  baixo: 'Baixa',
-  moderado: 'Moderada',
-  alto: 'Alta',
-  desconhecido: 'Desconhecida',
-  indeterminado: 'Indeterminada',
-};
 
 const NOTA_FAIXA_OPERACIONAL = 'Faixa operacional de incerteza; não é intervalo de confiança estatístico.';
 
@@ -88,22 +80,35 @@ function camposComValor(arvore: Arvore, campos: CampoSelo[]) {
   return campos.map(({ campo, rotulo }) => ({ campo, rotulo, valor: valorParaSelo(arvore, campo) }));
 }
 
-function AtributoTile({ campo, label, valor, nota, selos }: {
+/** Permite quebrar a linha depois da barra ("Arredondada/globosa"), em vez de no meio da palavra. */
+function comQuebraNaBarra(texto: string): ReactNode {
+  return texto.split('/').map((parte, i) => (
+    <Fragment key={i}>
+      {i > 0 && <>/<wbr /></>}
+      {parte}
+    </Fragment>
+  ));
+}
+
+function AtributoTile({ campo, label, valor, nota, semValidacao = false, selos }: {
   /** Campo principal do tile, exposto em `data-campo`. */
   campo: keyof Arvore;
   label: string;
   valor: string;
   /** Ressalva fixa do atributo (ex.: bifurcação não é altura livre). */
   nota?: string;
+  /** Valor de referência sem validação técnica: sai sem o destaque dos demais. */
+  semValidacao?: boolean;
   selos: ReactNode;
 }) {
   const lacuna = ehRotuloSemDado(valor);
+  const estilo = lacuna
+    ? 'text-[13px] font-medium leading-snug text-muted-foreground'
+    : semValidacao ? 'text-[15px] font-medium text-muted-foreground' : 'text-[15px] font-semibold text-foreground';
   return (
     <div data-campo={campo} className="min-w-0 rounded-[10px] bg-muted px-[11px] py-[9px]">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={`[overflow-wrap:anywhere] ${lacuna ? 'text-[13px] font-medium leading-snug text-muted-foreground' : 'text-[15px] font-semibold text-foreground'}`}>
-        {valor}
-      </div>
+      <div className={`[overflow-wrap:anywhere] ${estilo}`}>{comQuebraNaBarra(valor)}</div>
       {nota && <div className="text-[11px] leading-snug text-muted-foreground">{nota}</div>}
       {selos}
     </div>
@@ -294,25 +299,6 @@ function PainelCrescimento({ arvore, provenance, disponivel, carbono }: {
           )}
         </div>
       )}
-
-      {arvore.classe_bvoc && (
-        <div className="flex flex-wrap gap-1.5">
-          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[13px] font-medium text-primary">
-            Emissão de BVOC: {CLASSE_BVOC_LABEL[arvore.classe_bvoc] ?? arvore.classe_bvoc}
-          </span>
-        </div>
-      )}
-
-      {arvore.exibir_aviso_bvoc && (
-        <div className="flex items-start gap-1.5">
-          <Info size={12} className="mt-0.5 shrink-0 text-muted-foreground" />
-          <span className="text-xs leading-snug text-muted-foreground">
-            Classificação de BVOC com evidência limitada
-            {arvore.evidencia_bvoc ? ` (${arvore.evidencia_bvoc})` : ''}
-            {arvore.confianca_bvoc ? ` — confiança ${arvore.confianca_bvoc}` : ''}.
-          </span>
-        </div>
-      )}
     </>
   );
 }
@@ -323,9 +309,23 @@ function Grupo({ grupo, arvore, provenance, disponivel }: {
   provenance: ProvenanceMap;
   disponivel: boolean;
 }) {
+  // Só valores preenchidos pedem ressalva; sem proveniência carregada, o valor conta como não validado.
+  const semValidacao = (campos: CampoSelo[]) => grupo.avisoSemValidacao != null
+    && campos.some(({ campo }) => valorParaSelo(arvore, campo) != null && !temValidacao(provenance[campo]));
+  const mostrarAviso = grupo.itens.some(item => item.tipo === 'tile' && semValidacao(item.campos));
+
   return (
     <div className="flex flex-col gap-2">
       <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground font-sans!">{grupo.titulo}</h4>
+      {mostrarAviso && (
+        <div role="note" className="flex items-start gap-2 rounded-[10px] bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <p className="text-xs leading-snug">
+            <strong>Sem validação técnica. </strong>
+            {grupo.avisoSemValidacao}
+          </p>
+        </div>
+      )}
       <div className={`grid ${grupo.colunas} ${grupo.layout === 'tiles' ? 'gap-2' : 'gap-x-7 gap-y-0.5'}`}>
         {grupo.itens.map(item => {
           if (item.tipo === 'escala') {
@@ -349,6 +349,7 @@ function Grupo({ grupo, arvore, provenance, disponivel }: {
               label={item.rotulo}
               valor={item.valor(arvore)}
               nota={item.nota}
+              semValidacao={semValidacao(item.campos)}
               selos={<SelosDoCampo campos={camposComValor(arvore, item.campos)} provenance={provenance} disponivel={disponivel} />}
             />
           );
@@ -508,7 +509,12 @@ export function TreeDetailModal({ arvore, isOpen, onClose, isFavorite, onToggleF
             ))}
 
             {definicao.id === 'beneficios' && (
-              <ServicosEcossistemicos servicos={servicos.servicos} loading={servicos.loading} indisponivel={servicos.indisponivel} />
+              <ServicosEcossistemicos
+                servicos={servicos.servicos}
+                loading={servicos.loading}
+                indisponivel={servicos.indisponivel}
+                classificacao={displayArvore}
+              />
             )}
 
             {definicao.id === 'crescimento' && (

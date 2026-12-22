@@ -917,6 +917,45 @@ describe('TreeDetailModal provenance on every block', () => {
     expect(within(item('epoca_floracao')).getByText('Fase anterior')).toBeInTheDocument();
   });
 
+  it('warns that legacy or estimated space values are not a planting recommendation', () => {
+    const tree: Arvore = { ...staticTrees[0], faixa_serv_min_m_recomendada: 0.7, berco_area_min_m2_recomendada: 3, volume_solo_min_m3_recomendado: 1.8 };
+    withProvenance({
+      faixa_serv_min_m_recomendada: prov('faixa_serv_min_m_recomendada', { origem: 'cadastro_legado', estado: 'legado_sem_validacao_especifica' }),
+      berco_area_min_m2_recomendada: prov('berco_area_min_m2_recomendada', { origem: 'estimated', estado: 'estimativa_ou_cenario' }),
+      volume_solo_min_m3_recomendado: prov('volume_solo_min_m3_recomendado', { origem: 'published_table', estado: 'publicado' }),
+    });
+    render(<TreeDetailModal arvore={tree} isOpen onClose={vi.fn()} />);
+
+    expect(screen.getByText(/não são recomendação de plantio/)).toBeInTheDocument();
+    expect(screen.queryByText('Espaço mínimo recomendado')).not.toBeInTheDocument();
+    expect(screen.getByText('0,7 m')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('1,8 m³')).toHaveClass('text-foreground');
+  });
+
+  it('drops the space warning once every value is published or calculated, or when there is no value', () => {
+    const campos = ['faixa_serv_min_m_recomendada', 'berco_area_min_m2_recomendada', 'volume_solo_min_m3_recomendado'] as const;
+    withProvenance(Object.fromEntries(campos.map(c => [c, prov(c, { origem: 'published_table', estado: 'publicado' })])));
+    const { rerender } = render(<TreeDetailModal arvore={{ ...staticTrees[0] }} isOpen onClose={vi.fn()} />);
+    expect(screen.queryByText(/não são recomendação de plantio/)).not.toBeInTheDocument();
+
+    withProvenance({});
+    rerender(<TreeDetailModal arvore={{ ...staticTrees[0], faixa_serv_min_m_recomendada: null, berco_area_min_m2_recomendada: null, volume_solo_min_m3_recomendado: null }} isOpen onClose={vi.fn()} />);
+    expect(screen.queryByText(/não são recomendação de plantio/)).not.toBeInTheDocument();
+  });
+
+  it('allows a line break after the slash in the crown shape, not in the middle of the word', () => {
+    withProvenance({});
+    render(<TreeDetailModal arvore={{ ...staticTrees[0], forma_copa: 'Arredondada/globosa' }} isOpen onClose={vi.fn()} />);
+    expect(screen.getByText('Arredondada/globosa').innerHTML).toBe('Arredondada/<wbr>globosa');
+  });
+
+  it('shows the BVOC class only in Benefícios, no longer in Crescimento', () => {
+    withProvenance({});
+    render(<TreeDetailModal arvore={{ ...staticTrees[0], classe_bvoc: 'desconhecido', exibir_aviso_bvoc: true }} isOpen onClose={vi.fn()} />);
+    expect(screen.queryByText(/Emissão de BVOC:/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('classificacao-bvoc')).toHaveLength(1);
+  });
+
   it('shows a seal with "Ver detalhes" on the Faixa, Berço and Volume de solo tiles that have a record', () => {
     const tree: Arvore = {
       ...staticTrees[0],
