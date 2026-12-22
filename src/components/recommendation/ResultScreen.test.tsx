@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO } from '../../lib/avisosRecomendacao';
+import { TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO, TEXTO_PORTE_GRANDE, TEXTO_PORTE_GRANDE_RIBEIRAO_PRETO, TEXTO_PRELIMINAR, TEXTO_RIBEIRAO_PRETO } from '../../lib/avisosRecomendacao';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ResultScreen } from './ResultScreen';
@@ -477,5 +477,58 @@ describe('ResultScreen: baixa confiança e dado legado (orientador, 30/11)', () 
     renderScreen({ trees: [approved()], pendingTrees: [pending()] });
     expect(screen.queryByTestId('criterios-legados')).not.toBeInTheDocument();
     expect(screen.queryByTestId('criterios-baixa-confianca')).not.toBeInTheDocument();
+  });
+});
+
+describe('ResultScreen: porte grande, recomendação preliminar e faixa livre (orientador, 12/2026)', () => {
+  it('explica o porte grande no card de avaliação técnica', () => {
+    renderScreen({ pendingTrees: [pending({ porte_grande_espaco_restrito: true, pendencias: ['Porte grande em espaço restrito: avaliar o local'] })] });
+    const secao = screen.getByRole('region', { name: 'Requer avaliação técnica' });
+    expect(within(secao).getByTestId('porte-grande')).toHaveTextContent(TEXTO_PORTE_GRANDE);
+  });
+
+  it('não mostra a justificativa de porte nas demais pendentes', () => {
+    renderScreen();
+    expect(screen.queryByTestId('porte-grande')).not.toBeInTheDocument();
+  });
+
+  it('apresenta as aprovadas como recomendação preliminar', () => {
+    renderScreen();
+    expect(screen.getByTestId('aviso-preliminar')).toHaveTextContent(TEXTO_PRELIMINAR);
+    expect(screen.getByText(/aprovada preliminarmente de/)).toBeInTheDocument();
+  });
+
+  it('sem aprovadas, não fala em recomendação preliminar', () => {
+    renderScreen({ trees: [] });
+    expect(screen.queryByTestId('aviso-preliminar')).not.toBeInTheDocument();
+  });
+
+  it('avisa quando a faixa livre não está confirmada, inclusive sem resultado', () => {
+    const larguraLivre = { situacao: 'nao_confirmada', exigida_m: 1.2, minimo_m: 0, maximo_m: 2 } as const;
+    const { unmount } = renderScreen({ larguraLivre });
+    expect(screen.getByTestId('aviso-largura-livre')).toHaveTextContent('entre 0 m e 2 m');
+    unmount();
+    renderScreen({ larguraLivre, trees: [], pendingTrees: [] });
+    expect(screen.getByTestId('aviso-largura-livre')).toBeInTheDocument();
+  });
+
+  it('não mostra o aviso com faixa livre confirmada nem com a função anterior', () => {
+    const { unmount } = renderScreen({ larguraLivre: { situacao: 'confirmada', exigida_m: 1.2, minimo_m: 2, maximo_m: null } });
+    expect(screen.queryByTestId('aviso-largura-livre')).not.toBeInTheDocument();
+    unmount();
+    renderScreen();
+    expect(screen.queryByTestId('aviso-largura-livre')).not.toBeInTheDocument();
+  });
+
+  it('em Ribeirão Preto, pede confirmação com a Prefeitura no topo e no card, mesmo sem aprovadas', () => {
+    renderScreen({ ribeiraoPreto: true, trees: [], pendingTrees: [pending({ porte_grande_ribeirao_preto: true })] });
+    expect(screen.getByTestId('aviso-ribeirao-preto')).toHaveTextContent(TEXTO_RIBEIRAO_PRETO);
+    expect(screen.getByTestId('porte-grande-ribeirao-preto')).toHaveTextContent(TEXTO_PORTE_GRANDE_RIBEIRAO_PRETO);
+  });
+
+  it('nas recomendações gerais não cita Ribeirão Preto e diz que não é autorização', () => {
+    renderScreen();
+    expect(screen.queryByText(/Ribeirão Preto/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('aviso-preliminar')).toHaveTextContent('Este resultado não é uma autorização de plantio.');
   });
 });

@@ -1,4 +1,5 @@
-export type QuestionType = 'eliminatorio' | 'classificatorio' | 'misto';
+/** `informativo`: não elimina nem pontua; ajusta avisos e verificações do município. */
+export type QuestionType = 'eliminatorio' | 'classificatorio' | 'misto' | 'informativo';
 
 export interface QuestionOption {
   value: string;
@@ -20,6 +21,18 @@ export interface Question {
 
 export const questionnaire: Question[] = [
   // ── GRUPO 1: CONTEXTO E OBJETIVOS ──
+  {
+    id: 'q1_0',
+    group: 1,
+    groupLabel: 'Contexto e Objetivos',
+    type: 'informativo',
+    text: 'Em qual município será o plantio?',
+    helpText: 'As regras para plantar em calçadas mudam de uma cidade para outra.',
+    options: [
+      { value: 'ribeirao_preto', label: 'Ribeirão Preto (SP)' },
+      { value: 'outro', label: 'Outro município' },
+    ],
+  },
   {
     id: 'q1_1',
     group: 1,
@@ -87,7 +100,8 @@ export const questionnaire: Question[] = [
     groupLabel: 'Espaço e Interferências',
     type: 'eliminatorio',
     text: 'É necessário manter faixa livre acessível de 1,20 m (ABNT NBR 9050)?',
-    helpText: 'Calçadas com fluxo de pedestres precisam de faixa livre mínima de 1,20 m.',
+    helpText: 'Calçadas com fluxo de pedestres precisam de faixa livre mínima de 1,20 m. O município pode exigir mais: '
+      + 'em Ribeirão Preto, a legislação prevê 1,50 m em calçadas arborizadas. Esta resposta não comprova a conformidade local.',
     options: [
       { value: 'sim', label: 'Sim' },
       { value: 'nao', label: 'Não' },

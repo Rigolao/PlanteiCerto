@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   ESTADOS_ESTIMADOS,
+  PENDENCIA_FAIXA_ESPECIE_RIBEIRAO_PRETO,
+  PENDENCIA_LARGURA_LIVRE,
+  PENDENCIA_LARGURA_LIVRE_RIBEIRAO_PRETO,
+  PENDENCIA_PORTE_GRANDE,
+  PENDENCIA_PORTE_GRANDE_RIBEIRAO_PRETO,
   FILTRO_PROVENIENCIA_ESTIMADA,
   MAX_SCORE,
   SUFIXO_FOLHAGEM_VARIAVEL,
   TEXTO_PENDENCIA_BAIXA_CONFIANCA,
+  avaliarLarguraLivre,
   classificarLinhaProveniencia,
   ehValorEstimado,
+  espacoRestrito,
   montarClassesProveniencia,
   calculateScore,
   classificarFolhagem,
@@ -682,7 +689,12 @@ describe('evaluateEliminatory — demais critérios com NULL', () => {
     expect(r.status).not.toBe('aprovada');
     expect(r).toEqual({
       status: 'requer_avaliacao',
-      pendencias: ['Compatibilidade com fiação: não avaliado', 'Classe de copa: não avaliado'],
+      pendencias: [
+        'Compatibilidade com fiação: não avaliado',
+        'Classe de copa: não avaliado',
+        // Calçada e faixa de serviço de 1 a 2 m: sobra no máximo 1 m para o pedestre.
+        PENDENCIA_LARGURA_LIVRE,
+      ],
     });
   });
 });
@@ -1172,6 +1184,8 @@ describe('detalharEliminatorias — violações e critérios decididos por estim
       criteriosBaixaConfianca: [],
       criteriosEstimados: ['Faixa de serviço mínima', 'Compatibilidade com fiação'],
       criteriosLegados: [],
+      porteGrandeEspacoRestrito: false,
+      porteGrandeRibeiraoPreto: false,
     });
     expect(detalharEliminatorias(especie, calcadaEstreitaComFiacao).criteriosEstimados).toEqual([]);
   });
@@ -1281,5 +1295,145 @@ describe('baixa confiança e legado (decisão do orientador, 30/11)', () => {
     expect([...classes.baixaConfianca]).toEqual(['1:compat_fiacao']);
     expect([...classes.estimados]).toEqual(['1:compat_fiacao']);
     expect([...classes.legados]).toEqual(['2:compat_fiacao']);
+  });
+});
+
+describe('porte grande em espaço restrito (decisão do orientador, 12/2026)', () => {
+  const calcada: Answers = { q1_1: 'calcada', q2_1: '2_3', q2_2: '1_2', q2_4: 'gt_2', q2_5: 'nao', q3_1: 'sol_pleno' };
+  const DIMENSOES = ['faixa_serv_min_m_recomendada', 'berco_area_min_m2_recomendada', 'volume_solo_min_m3_recomendado'];
+  const legados = new Set(DIMENSOES.map((campo) => `8:${campo}`));
+  const acoita = (over: Partial<Tree> = {}) => tree({
+    id: 8, porte_altura_classe: 'Grande', faixa_serv_min_m_recomendada: 0.7,
+    berco_area_min_m2_recomendada: 2, volume_solo_min_m3_recomendado: 1.8, ...over,
+  });
+
+  it('vai para avaliação técnica, sem eliminar', () => {
+    const detalhe = detalharEliminatorias(acoita(), calcada, { legados });
+    expect(detalhe).toMatchObject({
+      status: 'requer_avaliacao', violados: [], pendencias: [PENDENCIA_PORTE_GRANDE], porteGrandeEspacoRestrito: true,
+    });
+  });
+
+  it.each(['Médio', 'Pequeno'])('porte %s com o mesmo dado legado continua aprovado, com a ressalva', (porte) => {
+    const detalhe = detalharEliminatorias(acoita({ porte_altura_classe: porte }), calcada, { legados });
+    expect(detalhe.status).toBe('aprovada');
+    expect(detalhe.criteriosLegados).toContain('Faixa de serviço mínima');
+  });
+
+  it('não é proibição geral: calçada larga e praça continuam aprovando', () => {
+    const ampla: Answers = { ...calcada, q2_1: 'gt_4', q2_2: 'gt_4' };
+    expect(detalharEliminatorias(acoita(), ampla, { legados }).status).toBe('aprovada');
+    expect(detalharEliminatorias(acoita(), { ...calcada, q1_1: 'praca_parque' }, { legados }).status).toBe('aprovada');
+  });
+
+  it('só vale enquanto alguma dimensão de plantio estiver sem validação', () => {
+    expect(detalharEliminatorias(acoita(), calcada, { legados: new Set() }).status).toBe('aprovada');
+    const soVolume = new Set(['8:volume_solo_min_m3_recomendado']);
+    expect(detalharEliminatorias(acoita(), calcada, { estimados: soVolume }).status).toBe('requer_avaliacao');
+  });
+
+  it('sem proveniência disponível, nenhuma dimensão conta como validada', () => {
+    expect(detalharEliminatorias(acoita(), calcada, { indisponivel: true }).status).toBe('requer_avaliacao');
+  });
+
+  it('violação conhecida continua eliminando', () => {
+    const detalhe = detalharEliminatorias(acoita({ faixa_serv_min_m_recomendada: 3 }), calcada, { legados });
+    expect(detalhe.status).toBe('eliminada');
+  });
+
+  it.each([
+    [{ q2_1: '3_4', q2_2: '2_3', q2_4: 'gt_2' }, true],
+    [{ q2_1: 'gt_4', q2_2: '1_2', q2_4: 'gt_2' }, true],
+    [{ q2_1: 'gt_4', q2_2: '2_3', q2_4: '1_2' }, true],
+    [{ q2_1: 'gt_4', q2_2: '2_3', q2_4: 'gt_2' }, false],
+    [{}, false],
+    [{ q1_1: 'canteiro_central', q2_2: '1_2' }, true],
+    [{ q1_1: 'praca_parque', q2_1: 'lt_1', q2_2: 'lt_1', q2_4: 'lt_1' }, false],
+  ] as [Answers, boolean][])('espacoRestrito(%j) = %s', (answers, esperado) => {
+    expect(espacoRestrito(answers)).toBe(esperado);
+  });
+});
+
+describe('faixa livre para pedestres (NBR 9050, 1,20 m)', () => {
+  const larguras = (q2_1: string, q2_2: string, resto: Answers = { q1_1: 'calcada' }): Answers => ({ ...resto, q2_1, q2_2 });
+
+  it.each([
+    ['2_3', '1_2', 'nao_confirmada', 0, 2],
+    ['2_3', 'lt_1', 'nao_confirmada', 1, 3],
+    ['3_4', 'lt_1', 'confirmada', 2, 4],
+    ['3_4', '1_2', 'nao_confirmada', 1, 3],
+    ['gt_4', '1_2', 'confirmada', 2, null],
+    ['gt_4', '2_3', 'nao_confirmada', 1, null],
+    ['gt_4', 'gt_4', 'nao_confirmada', 0, null],
+    ['lt_1', 'lt_1', 'incompativel', 0, 1],
+    ['1_2', '1_2', 'incompativel', 0, 1],
+    ['3_4', '3_4', 'incompativel', 0, 1],
+    ['1_2', '2_3', 'incompativel', 0, 0],
+  ] as const)('calçada %s com faixa %s → %s', (calcada, faixa, situacao, minimo_m, maximo_m) => {
+    expect(avaliarLarguraLivre(larguras(calcada, faixa))).toEqual({ situacao, exigida_m: 1.2, minimo_m, maximo_m });
+  });
+
+  it('vale para calçada mesmo com q2_3 = não, e para outro local só quando a faixa é exigida', () => {
+    expect(avaliarLarguraLivre(larguras('2_3', '1_2', { q1_1: 'calcada', q2_3: 'nao' })).situacao).toBe('nao_confirmada');
+    expect(avaliarLarguraLivre(larguras('2_3', '1_2', { q1_1: 'praca_parque', q2_3: 'nao' })).situacao).toBe('nao_se_aplica');
+    expect(avaliarLarguraLivre(larguras('2_3', '1_2', { q1_1: 'praca_parque', q2_3: 'sim' })).situacao).toBe('nao_confirmada');
+  });
+
+  it('sem as larguras, a calçada fica como não confirmada', () => {
+    expect(avaliarLarguraLivre({ q1_1: 'calcada' })).toEqual({
+      situacao: 'nao_confirmada', exigida_m: 1.2, minimo_m: null, maximo_m: null,
+    });
+  });
+
+  it('largura não confirmada só avisa; incompatível impede a aprovação sem eliminar', () => {
+    const especie = tree({ porte_altura_classe: 'Pequeno', faixa_serv_min_m_recomendada: 0.5 });
+    expect(detalharEliminatorias(especie, larguras('2_3', '1_2')).status).toBe('aprovada');
+    expect(detalharEliminatorias(especie, larguras('1_2', '1_2'))).toMatchObject({
+      status: 'requer_avaliacao', violados: [], pendencias: [PENDENCIA_LARGURA_LIVRE],
+    });
+  });
+});
+
+describe('calçada de Ribeirão Preto (orientador, 21/12/2026)', () => {
+  const ampla: Answers = { q1_0: 'ribeirao_preto', q1_1: 'calcada', q2_1: 'gt_4', q2_2: 'gt_4', q2_3: 'sim', q2_4: 'gt_2' };
+  const media: Answers = { ...ampla, q2_1: '2_3', q2_2: '1_2', q2_3: 'nao' };
+  const especie = (over: Partial<Tree> = {}) => tree({
+    porte_altura_classe: 'Médio', faixa_serv_min_m_recomendada: 1, berco_area_min_m2_recomendada: 1, ...over,
+  });
+
+  it('porte grande não é aprovado nem em calçada ampla, e também não é eliminado', () => {
+    expect(detalharEliminatorias(especie({ porte_altura_classe: 'Grande' }), ampla)).toMatchObject({
+      status: 'requer_avaliacao', violados: [], pendencias: [PENDENCIA_PORTE_GRANDE_RIBEIRAO_PRETO],
+      porteGrandeRibeiraoPreto: true, porteGrandeEspacoRestrito: false,
+    });
+  });
+
+  it.each([
+    ['praça em Ribeirão Preto', { ...ampla, q1_1: 'praca_parque' }],
+    ['calçada em outro município', { ...ampla, q1_0: 'outro' }],
+    ['resposta sem município (site anterior)', { ...ampla, q1_0: '' }],
+  ] as [string, Answers][])('%s: a verificação municipal não se aplica', (_nome, answers) => {
+    const detalhe = detalharEliminatorias(especie({ porte_altura_classe: 'Grande' }), answers);
+    expect(detalhe).toMatchObject({ status: 'aprovada', porteGrandeRibeiraoPreto: false });
+  });
+
+  it('usa 1,50 m, mesmo quando a faixa de 1,20 m foi respondida como atendida ou desnecessária', () => {
+    expect(avaliarLarguraLivre(ampla).exigida_m).toBe(1.5);
+    expect(avaliarLarguraLivre(media).exigida_m).toBe(1.5);
+    expect(avaliarLarguraLivre({ ...ampla, q1_1: 'praca_parque' }).exigida_m).toBe(1.2);
+  });
+
+  it('faixa da espécie que não deixa 1,50 m vai para avaliação, sem eliminar', () => {
+    // Calçada de 2 a 3 m: no melhor caso, a espécie pode ocupar 1,50 m.
+    expect(detalharEliminatorias(especie({ faixa_serv_min_m_recomendada: 1.5 }), media).status).toBe('aprovada');
+    expect(detalharEliminatorias(especie({ faixa_serv_min_m_recomendada: 1.6 }), media)).toMatchObject({
+      status: 'requer_avaliacao', violados: [], pendencias: [PENDENCIA_FAIXA_ESPECIE_RIBEIRAO_PRETO],
+    });
+    expect(detalharEliminatorias(especie({ faixa_serv_min_m_recomendada: 1.6 }), { ...media, q1_0: 'outro' }).status).toBe('aprovada');
+  });
+
+  it('larguras que não comportam 1,50 m geram uma pendência só', () => {
+    const estreita: Answers = { ...media, q2_1: '1_2', q2_2: '1_2' };
+    expect(detalharEliminatorias(especie(), estreita).pendencias).toEqual([PENDENCIA_LARGURA_LIVRE_RIBEIRAO_PRETO]);
   });
 });

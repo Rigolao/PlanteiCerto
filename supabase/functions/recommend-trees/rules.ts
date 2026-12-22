@@ -80,6 +80,89 @@ function rangeUpperBound(value: string): number {
   }
 }
 
+// ── Espaço do local (orientador, 12/2026) ──
+
+/** Faixa livre mínima para pedestres (ABNT NBR 9050), em metros. */
+export const LARGURA_LIVRE_MINIMA_M = 1.2;
+
+/**
+ * Faixa livre em calçada arborizada de Ribeirão Preto (LC 2.932/2019, art. 101), em metros.
+ * Como a vigência conjunta das normas municipais ainda será confirmada com a Prefeitura, ela só
+ * leva à avaliação técnica: nunca elimina (orientador, 12/2026).
+ */
+export const LARGURA_LIVRE_RIBEIRAO_PRETO_M = 1.5;
+
+export function emRibeiraoPreto(answers: Answers): boolean {
+  return answers.q1_0 === 'ribeirao_preto';
+}
+
+/** Calçada de Ribeirão Preto: onde valem as verificações municipais. */
+function calcadaDeRibeiraoPreto(answers: Answers): boolean {
+  return emRibeiraoPreto(answers) && answers.q1_1 === 'calcada';
+}
+
+/** Limites de cada opção de largura do questionário, em metros. `Infinity` = sem limite superior. */
+const INTERVALO_LARGURA: Record<string, [number, number]> = {
+  lt_1: [0, 1],
+  '1_2': [1, 2],
+  '2_3': [2, 3],
+  '3_4': [3, 4],
+  gt_4: [4, Infinity],
+};
+
+export type SituacaoLarguraLivre = 'nao_se_aplica' | 'confirmada' | 'nao_confirmada' | 'incompativel';
+
+export interface LarguraLivre {
+  situacao: SituacaoLarguraLivre;
+  /** Faixa livre usada na verificação: 1,20 m (NBR 9050) ou 1,50 m (calçada de Ribeirão Preto). */
+  exigida_m: number;
+  /** Menor e maior faixa livre possíveis com as respostas; null = não dá para calcular. */
+  minimo_m: number | null;
+  maximo_m: number | null;
+}
+
+/**
+ * Faixa livre que sobra para o pedestre (calçada menos faixa de serviço). O questionário só tem
+ * intervalos, então o resultado também é um intervalo:
+ * - `confirmada`: até o pior caso deixa a faixa exigida;
+ * - `incompativel`: nem o melhor caso deixa a faixa exigida;
+ * - `nao_confirmada`: depende da medida real, ou falta uma das larguras.
+ * Vale para calçada, ou para outro local em que a faixa acessível foi exigida (q2_3).
+ */
+export function avaliarLarguraLivre(answers: Answers): LarguraLivre {
+  const exigida = calcadaDeRibeiraoPreto(answers) ? LARGURA_LIVRE_RIBEIRAO_PRETO_M : LARGURA_LIVRE_MINIMA_M;
+  if (answers.q1_1 !== 'calcada' && answers.q2_3 !== 'sim') {
+    return { situacao: 'nao_se_aplica', exigida_m: exigida, minimo_m: null, maximo_m: null };
+  }
+  const calcada = INTERVALO_LARGURA[answers.q2_1];
+  const faixa = INTERVALO_LARGURA[answers.q2_2];
+  if (!calcada || !faixa) return { situacao: 'nao_confirmada', exigida_m: exigida, minimo_m: null, maximo_m: null };
+
+  const minimo = Math.max(0, calcada[0] - faixa[1]);
+  const maximo = Math.max(0, calcada[1] - faixa[0]);
+  const situacao = minimo >= exigida ? 'confirmada' : maximo < exigida ? 'incompativel' : 'nao_confirmada';
+  return { situacao, exigida_m: exigida, minimo_m: minimo, maximo_m: Number.isFinite(maximo) ? maximo : null };
+}
+
+/**
+ * Espaço restrito para árvore de grande porte: calçada de até 4 m, faixa de serviço de até 2 m ou
+ * berço de até 2 m². Praça e parque ficam de fora: a regra não é uma proibição geral de árvore grande.
+ * É critério técnico preventivo, não exigência legal (limites confirmados pelo orientador em 21/12/2026).
+ */
+export function espacoRestrito(answers: Answers): boolean {
+  if (answers.q1_1 === 'praca_parque') return false;
+  return ['lt_1', '1_2', '2_3', '3_4'].includes(answers.q2_1)
+    || ['lt_1', '1_2'].includes(answers.q2_2)
+    || ['lt_1', '1_2'].includes(answers.q2_4);
+}
+
+/** Dimensões de plantio que precisam de validação para aprovar porte grande em espaço restrito. */
+const CAMPOS_ESPACO_PLANTIO = [
+  'faixa_serv_min_m_recomendada',
+  'berco_area_min_m2_recomendada',
+  'volume_solo_min_m3_recomendado',
+] as const satisfies readonly CampoArvore[];
+
 // ── Eliminatory Rules ──
 
 export type EliminatoryStatus = 'aprovada' | 'eliminada' | 'requer_avaliacao';
@@ -107,6 +190,13 @@ export interface EliminatoryDetail extends EliminatoryResult {
   criteriosEstimados: string[];
   /** Critérios decididos com valor legado sem validação específica: a interface mostra a ressalva. */
   criteriosLegados: string[];
+  /**
+   * Porte grande em espaço restrito, com dimensões de plantio sem validação: não aprova nem elimina,
+   * vai para "Requer avaliação técnica" (decisão do orientador, 12/2026).
+   */
+  porteGrandeEspacoRestrito: boolean;
+  /** Porte grande em calçada de Ribeirão Preto: depende de confirmação com a Prefeitura. */
+  porteGrandeRibeiraoPreto: boolean;
 }
 
 /** Aviso exibido com `criteriosEstimados`. */
@@ -122,6 +212,25 @@ export const TEXTO_LEGADO =
   'Compatibilidade preliminar baseada em dados históricos. Confirmar as condições de plantio, '
   + 'o espaço disponível e a rede elétrica no local.';
 
+/** Texto do orientador (12/2026) para a espécie de grande porte em espaço restrito. */
+export const TEXTO_PORTE_GRANDE =
+  'Espécie de grande porte. A compatibilidade com o espaço disponível depende de avaliação técnica do local, '
+  + 'considerando largura do passeio, volume de solo, sistema radicular, copa e edificações próximas. '
+  + 'Os valores disponíveis de espaço mínimo ainda não possuem validação específica.';
+
+export const PENDENCIA_PORTE_GRANDE = 'Porte grande em espaço restrito: avaliar o local';
+export const PENDENCIA_LARGURA_LIVRE = 'Faixa livre para pedestres: as larguras informadas não comportam 1,20 m';
+
+/** Porte grande em calçada de Ribeirão Preto, enquanto a aplicação das normas municipais não for confirmada. */
+export const TEXTO_PORTE_GRANDE_RIBEIRAO_PRETO =
+  'Em Ribeirão Preto, normas municipais restringem árvores de grande porte em calçadas. '
+  + 'Confirme com a Prefeitura se o plantio é permitido neste local.';
+export const PENDENCIA_PORTE_GRANDE_RIBEIRAO_PRETO = 'Porte grande em calçada de Ribeirão Preto: confirmar com a Prefeitura';
+export const PENDENCIA_LARGURA_LIVRE_RIBEIRAO_PRETO =
+  'Faixa livre para pedestres: as larguras informadas não comportam 1,50 m, previstos em Ribeirão Preto';
+export const PENDENCIA_FAIXA_ESPECIE_RIBEIRAO_PRETO =
+  'Faixa de serviço da espécie: pode não deixar 1,50 m livres, previstos em Ribeirão Preto';
+
 /** Pendência de um critério decidido só por estimativa de baixa confiança. */
 export const TEXTO_PENDENCIA_BAIXA_CONFIANCA = 'compatibilidade não confirmada (estimativa de baixa confiança)';
 
@@ -136,6 +245,8 @@ export interface ClassesProveniencia {
   baixaConfianca?: Set<string>;
   /** Valores `legado_sem_validacao_especifica`. */
   legados?: Set<string>;
+  /** A consulta da proveniência falhou: nenhuma dimensão de plantio conta como validada. */
+  indisponivel?: boolean;
 }
 
 // Nomes de critério das pendências ("<Critério>: não avaliado").
@@ -201,7 +312,11 @@ export function evaluateEliminatory(tree: Tree, answers: Answers): EliminatoryRe
  * - Status: alguma violação com base suficiente → `eliminada`; senão, critério de baixa confiança
  *   ou campo exigido NULL → `requer_avaliacao`; senão → `aprovada`.
  *
- * Sem `classes` (ou com conjuntos vazios) o resultado é o mesmo de antes: nenhuma marcação.
+ * Porte grande em espaço restrito, com dimensão de plantio sem validação, e faixa livre incompatível
+ * entram como pendência: impedem a aprovação, mas não eliminam (orientador, 12/2026). O mesmo vale
+ * para as verificações de Ribeirão Preto: porte grande em calçada e faixa livre de 1,50 m.
+ *
+ * Sem `classes` (ou com conjuntos vazios) nenhum valor é marcado como estimado ou legado.
  */
 export function detalharEliminatorias(
   tree: Tree,
@@ -344,6 +459,21 @@ export function detalharEliminatorias(
     exigir(CRITERIO.fauna, 'atracao_fauna_1a5', (v) => v >= 4);
   }
 
+  // ── Espaço do local: impede a aprovação, sem eliminar ──
+
+  const semValidacao = (campo: CampoArvore) =>
+    classes.indisponivel === true || tree[campo] == null || estimados.has(chave(campo)) || legados.has(chave(campo));
+  const porteGrandeEspacoRestrito = tree.porte_altura_classe === 'Grande'
+    && espacoRestrito(answers)
+    && CAMPOS_ESPACO_PLANTIO.some(semValidacao);
+  const larguraIncompativel = avaliarLarguraLivre(answers).situacao === 'incompativel';
+  const naCalcadaDeRibeiraoPreto = calcadaDeRibeiraoPreto(answers);
+  const porteGrandeRibeiraoPreto = naCalcadaDeRibeiraoPreto && tree.porte_altura_classe === 'Grande';
+  // Mesma conta da q2_3, com 1,50 m. Com larguras já incompatíveis, a pendência geral basta.
+  const faixaDaEspecieAcimaDoLocal = naCalcadaDeRibeiraoPreto && !larguraIncompativel && !!answers.q2_1
+    && tree.faixa_serv_min_m_recomendada != null
+    && tree.faixa_serv_min_m_recomendada > rangeUpperBound(answers.q2_1) - LARGURA_LIVRE_RIBEIRAO_PRETO_M;
+
   const criteriosBaixaConfianca = [...decididosBaixaConfianca];
   // Um critério de baixa confiança não conta também como estimado nem como legado.
   const criteriosEstimados = [...decididosPorEstimativa].filter((c) => !decididosBaixaConfianca.has(c));
@@ -351,6 +481,12 @@ export function detalharEliminatorias(
   const pendencias = [
     ...[...naoAvaliados].map((criterio) => `${criterio}: ${TEXTO_PENDENCIA[criterio] ?? 'não avaliado'}`),
     ...criteriosBaixaConfianca.map((criterio) => `${criterio}: ${TEXTO_PENDENCIA_BAIXA_CONFIANCA}`),
+    ...(porteGrandeEspacoRestrito ? [PENDENCIA_PORTE_GRANDE] : []),
+    ...(porteGrandeRibeiraoPreto ? [PENDENCIA_PORTE_GRANDE_RIBEIRAO_PRETO] : []),
+    ...(larguraIncompativel
+      ? [naCalcadaDeRibeiraoPreto ? PENDENCIA_LARGURA_LIVRE_RIBEIRAO_PRETO : PENDENCIA_LARGURA_LIVRE]
+      : []),
+    ...(faixaDaEspecieAcimaDoLocal ? [PENDENCIA_FAIXA_ESPECIE_RIBEIRAO_PRETO] : []),
   ];
   const status: EliminatoryStatus = violados.length > 0
     ? 'eliminada'
@@ -363,6 +499,8 @@ export function detalharEliminatorias(
     criteriosBaixaConfianca,
     criteriosEstimados,
     criteriosLegados,
+    porteGrandeEspacoRestrito,
+    porteGrandeRibeiraoPreto,
   };
 }
 
@@ -473,7 +611,7 @@ export function classificarLinhaProveniencia(linha: LinhaProveniencia): {
 /** Monta as classes do recomendador a partir das linhas lidas (`tree_id`, `campo` e classes). */
 export function montarClassesProveniencia(
   linhas: Iterable<LinhaProveniencia & { tree_id: number | string; campo: string }>,
-): Required<ClassesProveniencia> {
+): Required<Omit<ClassesProveniencia, 'indisponivel'>> {
   const classes = { estimados: new Set<string>(), baixaConfianca: new Set<string>(), legados: new Set<string>() };
   for (const linha of linhas) {
     const chave = `${linha.tree_id}:${linha.campo}`;

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { RecommendedTree, PendingTree, CriteriaSummary, ScoreCriterion } from '../../types/recommendation';
+import type { RecommendedTree, PendingTree, CriteriaSummary, LarguraLivre, ScoreCriterion } from '../../types/recommendation';
 import type { Arvore } from '../../types/tree';
 import { formatMedida } from '../../lib/format';
-import { TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO } from '../../lib/avisosRecomendacao';
+import { avisoLarguraLivre, TEXTO_BAIXA_CONFIANCA, TEXTO_LEGADO, TEXTO_PORTE_GRANDE, TEXTO_PORTE_GRANDE_RIBEIRAO_PRETO, TEXTO_PRELIMINAR, TEXTO_RIBEIRAO_PRETO } from '../../lib/avisosRecomendacao';
 import { CLASSES_NIVEL, nivelDaPontuacao, nivelDoPercentual } from '../../lib/escala';
 import { TreeDetailModal } from '../trees/TreeDetailModal';
 import { TreePhoto } from '../trees/TreePhoto';
-import { TreePine } from 'lucide-react';
+import { TreePine, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useFavorites } from '../../hooks/useFavorites';
 import { toast } from 'sonner';
@@ -17,6 +17,8 @@ interface ResultScreenProps {
   eliminatedCount: number;
   totalCount: number;
   criteriaSummary: CriteriaSummary;
+  larguraLivre?: LarguraLivre;
+  ribeiraoPreto?: boolean;
   onRestart: () => void;
   onEdit: () => void;
   onClose: () => void;
@@ -58,6 +60,23 @@ function LegacyDataNote({ criterios, className = '' }: { criterios?: string[]; c
     <div data-testid="criterios-legados" className={`rounded-md bg-muted px-2 py-1.5 text-[11px] leading-snug text-foreground ${className}`}>
       <p>{TEXTO_LEGADO}</p>
       <p className="mt-0.5 text-muted-foreground">{`Critérios com dado histórico: ${criterios.join(', ')}`}</p>
+    </div>
+  );
+}
+
+/** Aviso geral do resultado, sempre visível: recomendação preliminar e faixa livre para pedestres. */
+function ResultNotice({ titulo, texto, testId }: { titulo: string; texto: string; testId: string }) {
+  return (
+    <div
+      role="note"
+      data-testid={testId}
+      className="mb-4 flex items-start gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-amber-900 dark:bg-amber-900/20 dark:text-amber-200"
+    >
+      <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <p className="text-sm leading-snug">
+        <strong>{`${titulo} `}</strong>
+        {texto}
+      </p>
     </div>
   );
 }
@@ -128,7 +147,7 @@ function ScoreBreakdownBar({ criterion }: { criterion: ScoreCriterion }) {
   );
 }
 
-export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount, criteriaSummary, onRestart, onEdit, onClose }: ResultScreenProps) {
+export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount, criteriaSummary, larguraLivre, ribeiraoPreto = false, onRestart, onEdit, onClose }: ResultScreenProps) {
   const [selectedTree, setSelectedTree] = useState<Arvore | null>(null);
   const [isCriteriaOpen, setIsCriteriaOpen] = useState(false);
   const { user } = useAuth();
@@ -147,6 +166,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
   const hasClassificatory = criteriaSummary.classificatory.length > 0;
   const hasTrees = trees.length > 0;
   const hasPending = pendingTrees.length > 0;
+  const avisoLargura = avisoLarguraLivre(larguraLivre);
 
   // Sem aprovadas e sem pendentes: nada a mostrar além do estado vazio. Com pendentes, a seção
   // "Requer avaliação técnica" aparece no lugar da grade (a lacuna de dado não vira "nenhuma compatível").
@@ -166,6 +186,8 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
             </div>
           </div>
         )}
+        {avisoLargura && <ResultNotice {...avisoLargura} testId="aviso-largura-livre" />}
+        {ribeiraoPreto && <ResultNotice titulo="Confirme com a Prefeitura." texto={TEXTO_RIBEIRAO_PRETO} testId="aviso-ribeirao-preto" />}
         <div className="text-center py-16">
           <div className="mb-5 flex justify-center"><TreePine size={48} className="text-muted-foreground" /></div>
           <h2 className="text-2xl font-bold text-foreground mb-3 font-display">
@@ -210,7 +232,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
           <p className="text-base text-muted-foreground">
             {hasTrees ? (
               <>
-                <span className="font-semibold text-primary">{trees.length}</span> espécie{trees.length !== 1 ? 's' : ''} compatíve{trees.length !== 1 ? 'is' : 'l'} de {totalCount} analisada{totalCount !== 1 ? 's' : ''}
+                <span className="font-semibold text-primary">{trees.length}</span> espécie{trees.length !== 1 ? 's' : ''} aprovada{trees.length !== 1 ? 's' : ''} preliminarmente de {totalCount} analisada{totalCount !== 1 ? 's' : ''}
               </>
             ) : (
               <>Nenhuma espécie aprovada de {totalCount} analisada{totalCount !== 1 ? 's' : ''}</>
@@ -306,6 +328,10 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
           </div>
         </div>
       )}
+
+      {avisoLargura && <ResultNotice {...avisoLargura} testId="aviso-largura-livre" />}
+      {ribeiraoPreto && <ResultNotice titulo="Confirme com a Prefeitura." texto={TEXTO_RIBEIRAO_PRETO} testId="aviso-ribeirao-preto" />}
+      {hasTrees && <ResultNotice titulo="Recomendações preliminares." texto={TEXTO_PRELIMINAR} testId="aviso-preliminar" />}
 
       {/* Grid of cards */}
       {hasTrees ? (
@@ -406,7 +432,7 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
         </section>
       ) : (
         <p className="mb-8 max-w-2xl text-sm text-muted-foreground">
-          Nenhuma espécie foi aprovada em todos os critérios do local. As espécies abaixo não violam nenhum critério com base suficiente, mas faltam dados ou a compatibilidade depende de estimativas de baixa confiança.
+          Nenhuma espécie foi aprovada em todos os critérios do local. As espécies abaixo não violam nenhum critério com base suficiente, mas o motivo indicado em cada uma impede a aprovação sem avaliação do local.
         </p>
       )}
 
@@ -415,14 +441,14 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
         <section aria-label="Requer avaliação técnica" className="mb-10">
           <h2 className="text-xl font-bold text-foreground font-display mb-1">Requer avaliação técnica</h2>
           <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-            Estas espécies não violam nenhum critério com base suficiente, mas faltam dados ou a compatibilidade depende de estimativas de baixa confiança nos critérios listados em cada uma. Peça uma avaliação técnica antes de escolhê-las.
+            Estas espécies não violam nenhum critério com base suficiente, mas não podem ser aprovadas só com os dados disponíveis: falta informação, a estimativa é de baixa confiança, o porte é grande para o local ou a faixa livre para pedestres não fica garantida. O motivo está em cada uma. Peça uma avaliação técnica antes de escolhê-las.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {pendingTrees.map((tree) => (
               <button
                 key={tree.id}
                 onClick={() => setSelectedTree(tree)}
-                className="bg-card rounded-xl border border-amber-300/60 dark:border-amber-700/50 p-4 text-left hover:shadow-md hover:ring-1 hover:ring-primary/20 transition-all cursor-pointer"
+                className="flex flex-col bg-card rounded-xl border border-amber-300/60 dark:border-amber-700/50 p-4 text-left hover:shadow-md hover:ring-1 hover:ring-primary/20 transition-all cursor-pointer"
               >
                 <h3 className="text-primary text-base font-bold font-display truncate">
                   {tree.nome_popular}
@@ -435,6 +461,12 @@ export function ResultScreen({ trees, pendingTrees, eliminatedCount, totalCount,
                     <li key={pendencia}>{pendencia}</li>
                   ))}
                 </ul>
+                {tree.porte_grande_espaco_restrito && (
+                  <p data-testid="porte-grande" className="mt-2 text-[11px] leading-snug text-foreground">{TEXTO_PORTE_GRANDE}</p>
+                )}
+                {tree.porte_grande_ribeirao_preto && (
+                  <p data-testid="porte-grande-ribeirao-preto" className="mt-2 text-[11px] leading-snug text-foreground">{TEXTO_PORTE_GRANDE_RIBEIRAO_PRETO}</p>
+                )}
                 <LowConfidenceNote criterios={tree.criterios_baixa_confianca} className="mt-2" />
                 <LegacyDataNote criterios={tree.criterios_legados} className="mt-2" />
                 <EstimatedCriteriaNote criterios={tree.criterios_estimados} className="mt-2" />
