@@ -228,6 +228,8 @@ export function RecommendationPage() {
           eliminatedCount={result.eliminated_count}
           totalCount={totalAnalyzed}
           criteriaSummary={result.criteriaSummary}
+          larguraLivre={result.largura_livre}
+          ribeiraoPreto={result.ribeirao_preto}
           onRestart={handleRestart}
           onEdit={handleEdit}
           onClose={handleGoBack}

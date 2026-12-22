@@ -1,8 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
+  avaliarLarguraLivre,
   buildCriteriaSummary,
   calculateScore,
   detalharEliminatorias,
+  emRibeiraoPreto,
   FILTRO_PROVENIENCIA_CLASSES,
   montarClassesProveniencia,
   type Answers,
@@ -14,13 +16,17 @@ import {
 
 // Critérios do local por proveniência do valor que os decidiu: estimativa de confiança moderada
 // ou maior (aviso "confirmar no local"), estimativa de baixa confiança (vai para avaliação
-// técnica) e dado legado (ressalva de compatibilidade preliminar).
+// técnica) e dado legado (ressalva de compatibilidade preliminar). `porte_grande_espaco_restrito`
+// e `porte_grande_ribeirao_preto` marcam a espécie que foi para avaliação técnica pelo porte
+// (justificativa própria no card).
 type ScoredTree = Tree & {
   score: number;
   scoreBreakdown: ScoreCriterion[];
   criterios_estimados: string[];
   criterios_baixa_confianca: string[];
   criterios_legados: string[];
+  porte_grande_espaco_restrito: boolean;
+  porte_grande_ribeirao_preto: boolean;
 };
 type PendingTree = ScoredTree & { pendencias: string[] };
 
@@ -45,8 +51,8 @@ const PROVENANCE_PAGE_SIZE = 1000;
  * Classes da proveniência R107 com chaves "<tree_id>:<campo>": estimados (selo da pontuação e
  * aviso), estimativas de baixa confiança (não decidem sozinhas aprovação nem eliminação) e
  * legados (ressalva no card).
- * Se a consulta falhar, devolve classes vazias e a recomendação segue com a regra de antes
- * (sem selos nem avisos) em vez de cair; o erro fica no log.
+ * Se a consulta falhar, a recomendação segue sem selos nem avisos em vez de cair, mas nenhuma
+ * dimensão de plantio conta como validada (`indisponivel`); o erro fica no log.
  */
 async function loadClassesProveniencia(
   supabase: ReturnType<typeof createClient>,
@@ -73,7 +79,7 @@ async function loadClassesProveniencia(
       event: 'recommendation_provenance_unavailable',
       details: err instanceof Error ? err.message : String(err),
     }));
-    return {};
+    return { indisponivel: true };
   }
 }
 
@@ -168,6 +174,8 @@ Deno.serve(async (req: Request) => {
         criterios_estimados: detalhe.criteriosEstimados,
         criterios_baixa_confianca: detalhe.criteriosBaixaConfianca,
         criterios_legados: detalhe.criteriosLegados,
+        porte_grande_espaco_restrito: detalhe.porteGrandeEspacoRestrito,
+        porte_grande_ribeirao_preto: detalhe.porteGrandeRibeiraoPreto,
       };
       if (status === 'aprovada') approved.push(scored);
       else pendingReview.push({ ...scored, pendencias });
@@ -193,6 +201,8 @@ Deno.serve(async (req: Request) => {
         pending_review: pendingReview,
         eliminated_count: eliminatedCount,
         pending_count: pendingReview.length,
+        largura_livre: avaliarLarguraLivre(answers),
+        ribeirao_preto: emRibeiraoPreto(answers),
         criteriaSummary: buildCriteriaSummary(answers),
       }),
       { headers: { ...cors, 'Content-Type': 'application/json' } },

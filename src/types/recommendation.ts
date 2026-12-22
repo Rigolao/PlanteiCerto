@@ -29,6 +29,13 @@ export interface RecommendedTree extends Arvore {
   criterios_baixa_confianca?: string[];
   /** Critérios atendidos com dado legado sem validação específica: ressalva no card. */
   criterios_legados?: string[];
+  /**
+   * Porte grande em espaço restrito, sem validação das dimensões de plantio: a espécie fica em
+   * "Requer avaliação técnica" (orientador, 12/2026). Ausente em versões anteriores da função.
+   */
+  porte_grande_espaco_restrito?: boolean;
+  /** Porte grande em calçada de Ribeirão Preto: depende de confirmação com a Prefeitura. */
+  porte_grande_ribeirao_preto?: boolean;
 }
 
 /** Espécie que passou nos critérios conhecidos, mas tem critério exigido sem dado. */
@@ -42,6 +49,16 @@ export interface CriteriaSummary {
   classificatory: string[];
 }
 
+/** Faixa livre para pedestres calculada pelos intervalos informados. Espelha LarguraLivre de rules.ts. */
+export interface LarguraLivre {
+  situacao: 'nao_se_aplica' | 'confirmada' | 'nao_confirmada' | 'incompativel';
+  /** Faixa livre usada na verificação: 1,20 m (NBR 9050) ou 1,50 m (calçada de Ribeirão Preto). */
+  exigida_m: number;
+  /** null = não dá para calcular (sem limite superior ou sem resposta). */
+  minimo_m: number | null;
+  maximo_m: number | null;
+}
+
 export interface RecommendationResult {
   /** Só espécies aprovadas. */
   trees: RecommendedTree[];
@@ -51,4 +68,8 @@ export interface RecommendationResult {
   eliminated_count: number;
   pending_count: number;
   criteriaSummary: CriteriaSummary;
+  /** Ausente em versões anteriores da função. */
+  largura_livre?: LarguraLivre;
+  /** Plantio em Ribeirão Preto: mostra o aviso das normas municipais. */
+  ribeirao_preto?: boolean;
 }
